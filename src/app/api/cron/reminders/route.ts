@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+const APP_BASE_URL = "https://eng-ammar-accounts.vercel.app";
+
+function normalizeTargetUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `${APP_BASE_URL}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+}
+
 export async function GET(request: Request) {
   const authHeader = request.headers.get("authorization");
   const expectedSecret = process.env.CRON_SECRET;
@@ -43,10 +55,14 @@ export async function GET(request: Request) {
     new Set(dueReminders.map((r) => r.family_id).filter(Boolean))
   );
 
-  const { data: families } = await supabase
+  const { data: families, error: famError } = await supabase
     .from("families")
     .select("id, name, telegram_chat_id")
     .in("id", familyIds);
+
+  if (famError) {
+    return NextResponse.json({ error: famError.message }, { status: 500 });
+  }
 
   const familyMap = new Map<
     string,
@@ -68,9 +84,11 @@ export async function GET(request: Request) {
     if (!chatId) continue;
 
     const amountText = Number(rem.amount || 0).toLocaleString("ar-EG");
-    const linkLine = rem.target_url ? `\n🔗 الرابط المباشر: ${rem.target_url}` : "";
+    const fullUrl = normalizeTargetUrl(rem.target_url);
+    const linkLine = fullUrl ? `\n🔗 الرابط المباشر: ${fullUrl}` : "";
+
     const text =
-      `🔔 *تذكير من ${fam?.name || "حساب البيت"}*\n` +
+      `🔔 تذكير من ${fam?.name || "حساب البيت"}\n` +
       `📌 البند: ${rem.title}\n` +
       `💰 المبلغ: ${amountText} ج.م` +
       linkLine;
@@ -83,18 +101,21 @@ export async function GET(request: Request) {
         body: JSON.stringify({
           chat_id: chatId,
           text,
-          parse_mode: "Markdown",
           disable_web_page_preview: false,
         }),
       }
     );
 
     if (tgRes.ok) {
-      await supabase
+      const { error: updateErr } = await supabase
         .from("reminders")
         .update({ is_sent: true })
-        .eq("id", rem.id);
-      sentCount += 1;
+        .eq("id", rem.id)
+        .eq("is_sent", false);
+
+      if (!updateErr) {
+        sentCount += 1;
+      }
     }
   }
 
