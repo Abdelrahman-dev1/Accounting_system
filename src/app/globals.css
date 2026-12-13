@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #0d1322;
+  --bg-card: #151e33;
+  --bg-item: #1b2742;
+  --bg-item-hover: #223152;
+
+  --text-main: #eef3ff;
+  --text-muted: #a9b8d6;
+  --border-soft: #2d3d61;
+
+  --glow-blue: #2563eb;
+  --glow-red: #e11d48;
+  --glow-purple: #8b5cf6;
+  --glow-green: #10b981;
+}
+
+body {
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(circle at 82% 22%, rgba(225, 29, 72, 0.22), transparent 36%),
+    radial-gradient(circle at 92% 45%, rgba(37, 99, 235, 0.26), transparent 40%),
+    radial-gradient(circle at 72% 75%, rgba(139, 92, 246, 0.18), transparent 38%),
+    radial-gradient(circle at 12% 88%, rgba(16, 185, 129, 0.12), transparent 35%);
+  color: var(--text-main);
+  direction: rtl;
+  min-height: 100vh;
+}
+
+.card-mid {
+  background: linear-gradient(145deg, rgba(25, 36, 61, 0.92), rgba(16, 23, 41, 0.94));
+  border: 1px solid var(--border-soft);
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(4, 8, 18, 0.45);
+}
+
+.item-mid {
+  background-color: var(--bg-item);
+  border: 1px solid var(--border-soft);
+}
+
+.item-mid:hover {
+  background-color: var(--bg-item-hover);
+}
