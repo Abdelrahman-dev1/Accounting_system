@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "node:crypto";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+// export const runtime = "nodejs";
+// export const dynamic = "force-dynamic";
 
 const DEFAULT_APP_BASE_URL = "https://eng-ammar-accounts.vercel.app";
 const TELEGRAM_TIMEOUT_MS = 10_000;
