@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 export interface PickerOption {
   value: string;
@@ -16,6 +24,9 @@ export function MobilePickerModal({
   options,
   placeholder = 'اختر...',
   searchPlaceholder = 'ابحث سريعاً...',
+  onAddOption,
+  onEditOption,
+  onDeleteOption,
 }: {
   title: string;
   value: string;
@@ -23,14 +34,27 @@ export function MobilePickerModal({
   options: PickerOption[];
   placeholder?: string;
   searchPlaceholder?: string;
+  onAddOption?: (newLabel: string) => Promise<void> | void;
+  onEditOption?: (opt: PickerOption, nextLabel: string) => Promise<void> | void;
+  onDeleteOption?: (opt: PickerOption) => Promise<void> | void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
+  const [editingOpt, setEditingOpt] = useState<PickerOption | null>(null);
+  const [editText, setEditText] = useState('');
+  const [addingMode, setAddingMode] = useState(false);
+  const [newOptionText, setNewOptionText] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        setEditingOpt(null);
+        setAddingMode(false);
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -47,6 +71,58 @@ export function MobilePickerModal({
         (opt.subLabel && opt.subLabel.toLowerCase().includes(q)),
     );
   }, [options, query]);
+
+  const handleCloseModal = () => {
+    setOpen(false);
+    setQuery('');
+    setEditingOpt(null);
+    setAddingMode(false);
+    setEditText('');
+    setNewOptionText('');
+  };
+
+const handleAddSubmit = async (e?: React.SyntheticEvent) => {
+  e?.preventDefault();
+  if (!onAddOption) return;
+  const clean = newOptionText.trim();
+  if (!clean) return;
+  setBusyAction(true);
+  try {
+    await onAddOption(clean);
+    setNewOptionText('');
+    setAddingMode(false);
+  } finally {
+    setBusyAction(false);
+  }
+};
+
+const handleEditSubmit = async (e?: React.SyntheticEvent) => {
+  e?.preventDefault();
+  if (!onEditOption || !editingOpt) return;
+  const clean = editText.trim();
+  if (!clean) return;
+  setBusyAction(true);
+  try {
+    await onEditOption(editingOpt, clean);
+    setEditingOpt(null);
+    setEditText('');
+  } finally {
+    setBusyAction(false);
+  }
+};
+
+  const handleDeleteClick = async (opt: PickerOption) => {
+    if (!onDeleteOption) return;
+    setBusyAction(true);
+    try {
+      await onDeleteOption(opt);
+      if (editingOpt?.value === opt.value) {
+        setEditingOpt(null);
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   return (
     <>
@@ -68,10 +144,7 @@ export function MobilePickerModal({
       {open && (
         <div
           className='fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4'
-          onClick={() => {
-            setOpen(false);
-            setQuery('');
-          }}
+          onClick={handleCloseModal}
         >
           <div
             className='w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-3.5 space-y-3 max-h-[80vh] flex flex-col'
@@ -80,18 +153,99 @@ export function MobilePickerModal({
             {/* هيدر المودال */}
             <div className='flex items-center justify-between gap-2'>
               <h3 className='text-sm font-bold text-blue-300'>{title}</h3>
-              <button
-                type='button'
-                onClick={() => {
-                  setOpen(false);
-                  setQuery('');
-                }}
-                aria-label='إغلاق'
-                className='p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer'
-              >
-                <X className='w-4 h-4' />
-              </button>
+              <div className='flex items-center gap-1.5'>
+                {onAddOption && (
+                  <button
+                    type='button'
+                    onClick={() => {
+                      setEditingOpt(null);
+                      setAddingMode((p) => !p);
+                    }}
+                    className='px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/30 text-emerald-300 text-xs inline-flex items-center gap-1 cursor-pointer'
+                  >
+                    <Plus className='w-3.5 h-3.5' />
+                    <span>جديد</span>
+                  </button>
+                )}
+                <button
+                  type='button'
+                  onClick={handleCloseModal}
+                  aria-label='إغلاق'
+                  className='p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer'
+                >
+                  <X className='w-4 h-4' />
+                </button>
+              </div>
             </div>
+            {/* إضافة عنصر جديد داخل المودال */}
+            {addingMode && onAddOption && (
+              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
+                <input
+                  type='text'
+                  value={newOptionText}
+                  onChange={(e) => setNewOptionText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddSubmit(e);
+                    }
+                  }}
+                  placeholder='اكتب الاسم الجديد...'
+                  autoFocus
+                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
+                />
+                <button
+                  type='button'
+                  disabled={busyAction || !newOptionText.trim()}
+                  onClick={(e) => void handleAddSubmit(e)}
+                  className='px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shrink-0'
+                >
+                  {busyAction ? '...' : 'حفظ'}
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setAddingMode(false)}
+                  className='px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs cursor-pointer shrink-0'
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
+
+            {/* تعديل عنصر داخل المودال */}
+            {editingOpt && onEditOption && (
+              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
+                <input
+                  type='text'
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleEditSubmit(e);
+                    }
+                  }}
+                  placeholder='اكتب الاسم المعدل...'
+                  autoFocus
+                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
+                />
+                <button
+                  type='button'
+                  disabled={busyAction || !editText.trim()}
+                  onClick={(e) => void handleEditSubmit(e)}
+                  className='px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer shrink-0'
+                >
+                  {busyAction ? '...' : 'تعديل'}
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setEditingOpt(null)}
+                  className='px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs cursor-pointer shrink-0'
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
 
             {/* شريط البحث داخل المودال */}
             <div className='item-mid px-2.5 py-2 rounded-xl flex items-center gap-2 focus-within:border-blue-400'>
@@ -101,7 +255,6 @@ export function MobilePickerModal({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={searchPlaceholder}
-                autoFocus
                 className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
               />
               {query.trim().length > 0 && (
@@ -126,32 +279,72 @@ export function MobilePickerModal({
                 filtered.map((opt) => {
                   const active = opt.value === value;
                   return (
-                    <button
+                    <div
                       key={opt.value}
-                      type='button'
-                      onClick={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                        setQuery('');
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl text-xs sm:text-sm flex items-center justify-between gap-2 text-right transition cursor-pointer ${
+                      className={`w-full px-3 py-2 rounded-xl text-xs sm:text-sm flex items-center justify-between gap-2 transition ${
                         active
                           ? 'bg-blue-600/25 text-blue-200 border border-blue-400/40 font-semibold'
                           : 'bg-white/[0.02] hover:bg-white/10 text-slate-200'
                       }`}
                     >
-                      <span className='truncate'>
-                        {opt.label}
-                        {opt.subLabel && (
-                          <span className='text-[11px] text-[var(--text-muted)] mr-2'>
-                            ({opt.subLabel})
-                          </span>
+                      <button
+                        type='button'
+                        onClick={() => {
+                          onChange(opt.value);
+                          handleCloseModal();
+                        }}
+                        className='flex-1 min-w-0 flex items-center justify-between gap-2 text-right cursor-pointer'
+                      >
+                        <span className='truncate'>
+                          {opt.label}
+                          {opt.subLabel && (
+                            <span className='text-[11px] text-[var(--text-muted)] mr-2'>
+                              ({opt.subLabel})
+                            </span>
+                          )}
+                        </span>
+                        {active && (
+                          <Check className='w-4 h-4 text-blue-300 shrink-0' />
                         )}
-                      </span>
-                      {active && (
-                        <Check className='w-4 h-4 text-blue-300 shrink-0' />
+                      </button>
+
+                      {(onEditOption || onDeleteOption) && opt.value !== '' && (
+                        <div className='flex items-center gap-1 shrink-0'>
+                          {onEditOption && (
+                            <button
+                              type='button'
+                              disabled={busyAction}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAddingMode(false);
+                                setEditingOpt(opt);
+                                setEditText(opt.label);
+                              }}
+                              title='تعديل'
+                              aria-label='تعديل'
+                              className='p-1.5 rounded-lg bg-white/5 hover:bg-amber-500/20 text-amber-300 cursor-pointer disabled:opacity-40'
+                            >
+                              <Pencil className='w-3.5 h-3.5' />
+                            </button>
+                          )}
+                          {onDeleteOption && (
+                            <button
+                              type='button'
+                              disabled={busyAction}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteClick(opt);
+                              }}
+                              title='حذف'
+                              aria-label='حذف'
+                              className='p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-rose-300 cursor-pointer disabled:opacity-40'
+                            >
+                              <Trash2 className='w-3.5 h-3.5' />
+                            </button>
+                          )}
+                        </div>
                       )}
-                    </button>
+                    </div>
                   );
                 })
               )}

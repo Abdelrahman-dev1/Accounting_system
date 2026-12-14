@@ -10,6 +10,8 @@ import {
   Search,
   X,
   RotateCcw,
+  PlusCircle,
+  Banknote,
 } from 'lucide-react';
 
 interface PickerOption {
@@ -185,6 +187,7 @@ interface FamilyAndEntitiesPanelsProps {
   formatMoney: (val: number) => string;
   onToggleFilterMember: (id: string) => void;
   onToggleFilterEntity: (id: string) => void;
+  onQuickEntityEntry?: (entity: EntityItem, mode: 'charge' | 'payment') => void;
   onChangeTelegramChatId: (v: string) => void;
   onSaveTelegramChatId: (e: React.FormEvent) => void;
   onChangeNewEntityName: (v: string) => void;
@@ -195,7 +198,7 @@ interface FamilyAndEntitiesPanelsProps {
 
 const entityKindOptions: PickerOption[] = [
   { value: 'craftsman', label: 'صنايعي' },
-  { value: 'company', label: 'شركة / معرض' },
+  { value: 'company', label: 'شركة / ماتريال' },
 ];
 
 export default function FamilyAndEntitiesPanels(
@@ -217,6 +220,7 @@ export default function FamilyAndEntitiesPanels(
     formatMoney,
     onToggleFilterMember,
     onToggleFilterEntity,
+    onQuickEntityEntry,
     onChangeTelegramChatId,
     onSaveTelegramChatId,
     onChangeNewEntityName,
@@ -399,7 +403,7 @@ export default function FamilyAndEntitiesPanels(
         )}
       </div>
 
-      {/* الصنايعية والشركات والأقساط */}
+      {/* بروفايل الصنايعية والشركات والماتريال */}
       <div className='card-mid p-3 sm:p-4 space-y-3'>
         <button
           type='button'
@@ -410,7 +414,7 @@ export default function FamilyAndEntitiesPanels(
           <div className='flex items-center gap-1.5 min-w-0'>
             <Building2 className='w-4 h-4 text-emerald-300 shrink-0' />
             <h2 className='text-xs sm:text-sm font-bold text-emerald-300 truncate'>
-              الصنايعية والشركات والأقساط
+              بروفايل الصنايعية وشركات الماتريال
             </h2>
             <span className='text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/20 shrink-0'>
               {entities.length}
@@ -429,7 +433,7 @@ export default function FamilyAndEntitiesPanels(
 
         {entitiesOpen && (
           <div className='space-y-3 pt-0.5'>
-            <div className='space-y-2 max-h-60 overflow-y-auto pr-0.5'>
+            <div className='space-y-2 max-h-72 overflow-y-auto pr-0.5'>
               {entities.length === 0 ? (
                 <p className='text-xs text-[var(--text-muted)] text-center py-3'>
                   لا يوجد صنايعي أو شركة مضافة بعد.
@@ -439,38 +443,95 @@ export default function FamilyAndEntitiesPanels(
                   const charged = perEntityCharge[ent.id] || 0;
                   const paid = perEntityPayment[ent.id] || 0;
                   const rem = charged - paid;
+                  const isFiltered = filterEntity === ent.id;
+
                   return (
                     <div
                       key={ent.id}
-                      className='item-mid flex items-start sm:items-center justify-between gap-2 p-2.5 rounded-xl text-xs'
+                      className={`item-mid p-2.5 rounded-xl text-xs space-y-2 transition ${
+                        isFiltered
+                          ? 'border-emerald-400/50 bg-emerald-500/5'
+                          : ''
+                      }`}
                     >
-                      <div className='min-w-0 space-y-0.5'>
-                        <div className='flex items-center gap-1.5 flex-wrap'>
-                          <span className='font-bold truncate'>{ent.name}</span>
-                          <span className='px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-200 text-[10px] shrink-0'>
-                            {ent.type === 'craftsman' ? 'صنايعي' : 'شركة'}
-                          </span>
+                      <div className='flex items-start justify-between gap-2'>
+                        <div className='min-w-0 space-y-0.5'>
+                          <div className='flex items-center gap-1.5 flex-wrap'>
+                            <span className='font-bold truncate'>
+                              {ent.name}
+                            </span>
+                            <span className='px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-200 text-[10px] shrink-0'>
+                              {ent.type === 'craftsman'
+                                ? 'صنايعي'
+                                : 'شركة / ماتريال'}
+                            </span>
+                          </div>
+                          {ent.specialty && (
+                            <p className='text-[11px] text-[var(--text-muted)] truncate'>
+                              {ent.specialty}
+                            </p>
+                          )}
                         </div>
-                        {ent.specialty && (
-                          <p className='text-[11px] text-[var(--text-muted)] truncate'>
-                            {ent.specialty}
+
+                        <div className='text-left shrink-0'>
+                          <p
+                            className={`font-bold text-[11px] sm:text-xs ${
+                              rem > 0
+                                ? 'text-rose-300'
+                                : rem < 0
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-300'
+                            }`}
+                          >
+                            {rem > 0
+                              ? `عليه / مستحق: ${formatMoney(rem)}`
+                              : rem < 0
+                                ? `رصيد زيادة: ${formatMoney(Math.abs(rem))}`
+                                : `خالص: ${formatMoney(0)}`}
                           </p>
-                        )}
+                        </div>
                       </div>
 
-                      <div className='text-left space-y-0.5 shrink-0'>
-                        <p className='font-bold text-[11px] sm:text-xs text-rose-300'>
-                          المتبقي: {formatMoney(rem)}
-                        </p>
-                        <button
-                          type='button'
-                          onClick={() => onToggleFilterEntity(ent.id)}
-                          className='text-[11px] text-blue-300 underline cursor-pointer'
-                        >
-                          {filterEntity === ent.id
-                            ? 'إلغاء الفلتر'
-                            : 'عرض حركاته'}
-                        </button>
+                      <div className='flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/5 text-[10px] text-[var(--text-muted)]'>
+                        <div className='flex items-center gap-2.5 flex-wrap'>
+                          <span>مستحق/طلبات: {formatMoney(charged)}</span>
+                          <span>مسدد: {formatMoney(paid)}</span>
+                        </div>
+
+                        <div className='flex items-center gap-1.5'>
+                          {onQuickEntityEntry && (
+                            <>
+                              <button
+                                type='button'
+                                onClick={() =>
+                                  onQuickEntityEntry(ent, 'charge')
+                                }
+                                className='px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                              >
+                                <PlusCircle className='w-3 h-3' />
+                                <span>إضافة/تعديل</span>
+                              </button>
+                              <button
+                                type='button'
+                                onClick={() =>
+                                  onQuickEntityEntry(ent, 'payment')
+                                }
+                                className='px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                              >
+                                <Banknote className='w-3 h-3' />
+                                <span>سداد</span>
+                              </button>
+                            </>
+                          )}
+
+                          <button
+                            type='button'
+                            onClick={() => onToggleFilterEntity(ent.id)}
+                            className='px-2 py-0.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 font-semibold cursor-pointer'
+                          >
+                            {isFiltered ? 'الكل' : 'حركاته'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -515,7 +576,7 @@ export default function FamilyAndEntitiesPanels(
                 <div className='item-mid px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 flex-1 min-w-0 focus-within:border-emerald-400/60'>
                   <input
                     type='text'
-                    placeholder='التخصص (اختياري)'
+                    placeholder='التخصص (سباك، كهرباء، سيراميك...)'
                     value={newEntitySpecialty}
                     onChange={(e) => onChangeNewEntitySpecialty(e.target.value)}
                     className='w-full bg-transparent text-xs outline-none min-w-0'

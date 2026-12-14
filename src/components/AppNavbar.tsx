@@ -83,63 +83,47 @@ export default function AppNavbar() {
     window.location.href = '/login';
   };
 
-  const navLinkClass = (
-    href: string,
-    accent: 'blue' | 'emerald' | 'purple' | 'rose',
-  ) => {
-    const active = pathname === href;
-    const palette = {
-      blue: active
-        ? 'bg-blue-600 text-white border-blue-400/50'
-        : 'bg-blue-500/10 text-blue-200 border-blue-400/20 hover:bg-blue-500/20',
-      emerald: active
-        ? 'bg-emerald-600 text-white border-emerald-400/50'
-        : 'bg-emerald-500/10 text-emerald-200 border-emerald-400/20 hover:bg-emerald-500/20',
-      purple: active
-        ? 'bg-purple-600 text-white border-purple-400/50'
-        : 'bg-purple-500/10 text-purple-200 border-purple-400/20 hover:bg-purple-500/20',
-      rose: active
-        ? 'bg-rose-600 text-white border-rose-400/50'
-        : 'bg-rose-500/10 text-rose-200 border-rose-400/20 hover:bg-rose-500/20',
-    };
-
-    return `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${palette[accent]}`;
+  const navLinkClass = (href: string) => {
+    const isActive = pathname === href;
+    return [
+      'inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-all',
+      isActive
+        ? 'bg-blue-600/90 text-white border-blue-400/50 shadow-sm shadow-blue-950/60'
+        : 'bg-white/[0.04] text-slate-300 border-white/10 hover:bg-white/[0.09] hover:text-white',
+    ].join(' ');
   };
 
   return (
-    <header className='sticky top-0 z-30 backdrop-blur-md bg-[#0d1322]/85 border-b border-[var(--border-soft)]'>
-      <div className='max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2'>
-        {/* الروابط الأساسية */}
-        <nav className='flex flex-wrap items-center gap-1.5'>
-          <Link href='/' className={navLinkClass('/', 'blue')}>
-            <Home className='w-3.5 h-3.5' />
+    <header className='sticky top-0 z-30 backdrop-blur-md bg-[#0b1120]/90 border-b border-white/10'>
+      <div className='max-w-6xl mx-auto px-3 sm:px-5 py-2 flex items-center justify-between gap-2'>
+        {/* الروابط الأساسية في صف متناسق على كل المقاسات */}
+        <nav
+          aria-label='القائمة الرئيسية'
+          className='flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0'
+        >
+          <Link href='/' className={navLinkClass('/')}>
+            <Home className='w-3.5 h-3.5 shrink-0' />
             <span>الترحيبية</span>
           </Link>
 
           {isAuthed && (
             <>
-              <Link
-                href='/profile'
-                className={navLinkClass('/profile', 'emerald')}
-              >
-                <UserCircle2 className='w-3.5 h-3.5' />
+              <Link href='/profile' className={navLinkClass('/profile')}>
+                <UserCircle2 className='w-3.5 h-3.5 shrink-0' />
                 <span>البروفايل</span>
               </Link>
 
               <Link
                 href='/transactions'
-                className={navLinkClass('/transactions', 'purple')}
+                className={navLinkClass('/transactions')}
               >
-                <PlusCircle className='w-3.5 h-3.5' />
+                <PlusCircle className='w-3.5 h-3.5 shrink-0' />
                 <span>تسجيل العمليات</span>
               </Link>
 
               {role === 'admin' && (
-                <Link
-                  href='/dashboard'
-                  className={navLinkClass('/dashboard', 'rose')}
-                >
-                  <LayoutDashboard className='w-3.5 h-3.5' />
+                <Link href='/dashboard' className={navLinkClass('/dashboard')}>
+                  <LayoutDashboard className='w-3.5 h-3.5 shrink-0' />
                   <span>الداش بورد</span>
                 </Link>
               )}
@@ -147,25 +131,31 @@ export default function AppNavbar() {
           )}
         </nav>
 
-        {/* حالة الحساب */}
-        <div className='flex items-center gap-2'>
+        {/* حالة الحساب ثابتة على الطرف بدون انكماش */}
+        <div className='flex items-center gap-2 shrink-0'>
           {isAuthed ? (
             <>
-              <span className='hidden sm:inline text-xs text-[var(--text-muted)]'>
-                {userName} • {role === 'admin' ? 'أدمن' : 'فرد أسرة'}
-              </span>
+              <div className='hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.03] border border-white/10 text-xs text-slate-300'>
+                <span className='font-semibold text-white'>{userName}</span>
+                <span className='text-slate-500'>•</span>
+                <span className='text-emerald-300'>
+                  {role === 'admin' ? 'أدمن' : 'فرد أسرة'}
+                </span>
+              </div>
+
               <button
                 type='button'
                 onClick={handleSignOut}
-                className='inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/25 text-xs font-semibold cursor-pointer'
+                title='تسجيل الخروج'
+                className='inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 border border-rose-400/25 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer'
               >
-                <LogOut className='w-3.5 h-3.5' />
+                <LogOut className='w-3.5 h-3.5 shrink-0' />
                 <span>خروج</span>
               </button>
             </>
           ) : (
-            <Link href='/login' className={navLinkClass('/login', 'blue')}>
-              <LogIn className='w-3.5 h-3.5' />
+            <Link href='/login' className={navLinkClass('/login')}>
+              <LogIn className='w-3.5 h-3.5 shrink-0' />
               <span>دخول</span>
             </Link>
           )}

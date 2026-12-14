@@ -14,7 +14,11 @@ import {
   Trash2,
   AlertTriangle,
   X,
+  Home,
+  Hammer,
 } from 'lucide-react';
+
+export type AccountScopeTab = 'home' | 'work';
 
 export interface KpiTxRow {
   id?: string;
@@ -26,6 +30,7 @@ export interface KpiTxRow {
   entity_id?: string | null;
   member_id?: string | null;
   receipt_url?: string | null;
+  scope?: AccountScopeTab | string | null;
 }
 
 interface KpiCardsProps {
@@ -39,10 +44,19 @@ interface KpiCardsProps {
   entitiesCount: number;
   membersCount: number;
   transactions?: KpiTxRow[];
+  activeTab?: AccountScopeTab;
+  onTabChange?: (tab: AccountScopeTab) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
   onWipeTransactions?: () => Promise<void> | void;
   formatMoney: (val: number) => string;
+}
+
+function isWorkTransaction(tx: KpiTxRow): boolean {
+  if (tx.scope === 'work') return true;
+  if (tx.scope === 'home') return false;
+  // fallback ذكي لو الصفحة الأب لسه مش ممررة scope: الالتزامات/الدفعات للأطراف غالبًا شغل/أقساط
+  return tx.type === 'charge' || tx.type === 'payment';
 }
 
 export default function KpiCards({
@@ -56,16 +70,41 @@ export default function KpiCards({
   entitiesCount,
   membersCount,
   transactions = [],
+  activeTab: controlledTab,
+  onTabChange,
   hasActiveFilters = false,
   onResetFilters,
   onWipeTransactions,
   formatMoney,
 }: KpiCardsProps) {
+  const [internalTab, setInternalTab] = useState<AccountScopeTab>('home');
+  const activeTab = controlledTab ?? internalTab;
+
+  const handleSelectTab = (tab: AccountScopeTab) => {
+    if (!controlledTab) {
+      setInternalTab(tab);
+    }
+    onTabChange?.(tab);
+  };
+
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [confirmWord, setConfirmWord] = useState('');
   const [resettingData, setResettingData] = useState(false);
 
+  const scopedTransactions = useMemo(() => {
+    if (!transactions.length) return [];
+    return transactions.filter((tx) =>
+      activeTab === 'work' ? isWorkTransaction(tx) : !isWorkTransaction(tx),
+    );
+  }, [transactions, activeTab]);
+
   const analytics = useMemo(() => {
+    const sourceRows = transactions.length > 0 ? scopedTransactions : [];
+
+    let incomeSum = 0;
+    let expenseSum = 0;
+    let chargeSum = 0;
+    let paymentSum = 0;
     let fromBudget = 0;
     let fromPocket = 0;
     let receiptsCount = 0;
@@ -77,18 +116,21 @@ export default function KpiCards({
     const categoryTotals = new Map<string, number>();
     const entityTotals = new Map<string, number>();
 
-    for (const tx of transactions) {
+    for (const tx of sourceRows) {
       const amt = Number(tx.amount) || 0;
       if (tx.receipt_url) receiptsCount += 1;
 
       if (tx.type === 'expense') {
         expenseCount += 1;
+        expenseSum += amt;
         const cat = (tx.category || 'عام').trim();
         categoryTotals.set(cat, (categoryTotals.get(cat) || 0) + amt);
       } else if (tx.type === 'income') {
         incomeCount += 1;
+        incomeSum += amt;
       } else if (tx.type === 'charge') {
         chargeCount += 1;
+        chargeSum += amt;
         if (tx.entity_id) {
           entityTotals.set(
             tx.entity_id,
@@ -97,6 +139,7 @@ export default function KpiCards({
         }
       } else if (tx.type === 'payment') {
         paymentCount += 1;
+        paymentSum += amt;
         if (tx.entity_id) {
           entityTotals.set(
             tx.entity_id,
@@ -112,6 +155,28 @@ export default function KpiCards({
       }
     }
 
+    const useScopedTotals = transactions.length > 0;
+
+    const effectiveIncome = useScopedTotals ? incomeSum : totalIncome;
+    const effectiveHouseExpenses = useScopedTotals
+      ? activeTab === 'home'
+        ? expenseSum
+        : 0
+      : totalHouseExpenses;
+    const effectiveCharges = useScopedTotals ? chargeSum : totalCharges;
+    const effectivePayments = useScopedTotals ? paymentSum : totalPayments;
+    const effectiveRemaining = useScopedTotals
+      ? Math.max(0, chargeSum - paymentSum)
+      : remainingObligations;
+    const effectivePocket = useScopedTotals ? fromPocket : totalPersonalPocket;
+    const effectiveBudget = useScopedTotals ? fromBudget : totalHouseExpenses;
+    const effectiveNetCash = useScopedTotals
+      ? effectiveIncome -
+        (activeTab === 'home' ? expenseSum : 0) -
+        paymentSum -
+        fromPocket
+      : netCash;
+
     let topCategoryName = '—';
     let topCategoryAmount = 0;
     for (const [cat, sum] of categoryTotals.entries()) {
@@ -122,16 +187,25 @@ export default function KpiCards({
     }
 
     const paymentRatio =
-      totalCharges > 0
-        ? Math.min(100, Math.round((totalPayments / totalCharges) * 100))
+      effectiveCharges > 0
+        ? Math.min(
+            100,
+            Math.round((effectivePayments / effectiveCharges) * 100),
+          )
         : 0;
 
     const totalAllOutflow =
-      totalHouseExpenses + totalPersonalPocket + totalPayments;
+      effectiveHouseExpenses + effectivePocket + effectivePayments;
 
     return {
-      fromBudget: fromBudget || totalHouseExpenses,
-      fromPocket: fromPocket || totalPersonalPocket,
+      effectiveNetCash,
+      effectiveIncome,
+      effectiveHouseExpenses,
+      effectiveRemaining,
+      effectiveCharges,
+      effectivePayments,
+      effectivePocket,
+      fromBudget: effectiveBudget,
       receiptsCount,
       expenseCount,
       incomeCount,
@@ -142,11 +216,17 @@ export default function KpiCards({
       paymentRatio,
       totalAllOutflow,
       linkedEntitiesTxCount: entityTotals.size,
+      totalRowsCount: sourceRows.length,
     };
   }, [
     transactions,
+    scopedTransactions,
+    activeTab,
+    netCash,
+    totalIncome,
     totalHouseExpenses,
     totalPersonalPocket,
+    remainingObligations,
     totalCharges,
     totalPayments,
   ]);
@@ -166,14 +246,47 @@ export default function KpiCards({
   };
 
   return (
-    <div className='space-y-2'>
-      {/* شريط تحكم سريع فوق البوكسات */}
-      {(onResetFilters || onWipeTransactions) && (
-        <div className='flex items-center justify-between gap-2 flex-wrap px-0.5'>
-          <span className='text-[11px] font-semibold text-[var(--text-muted)]'>
-            ملخص وتحليلات الحساب
-          </span>
+    <div className='space-y-2.5'>
+      {/* تبويبان: حساب البيت | حساب الشغل */}
+      <div className='flex items-center justify-between gap-2 flex-wrap'>
+        <div
+          role='tablist'
+          aria-label='اختيار الحساب'
+          className='inline-flex items-center p-1 rounded-2xl bg-white/5 border border-[var(--border-soft)] gap-1'
+        >
+          <button
+            type='button'
+            role='tab'
+            aria-selected={activeTab === 'home'}
+            onClick={() => handleSelectTab('home')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'home'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/5'
+            }`}
+          >
+            <Home className='w-3.5 h-3.5' />
+            <span>حساب البيت</span>
+          </button>
 
+          <button
+            type='button'
+            role='tab'
+            aria-selected={activeTab === 'work'}
+            onClick={() => handleSelectTab('work')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === 'work'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-white/5'
+            }`}
+          >
+            <Hammer className='w-3.5 h-3.5' />
+            <span>حساب الشغل</span>
+          </button>
+        </div>
+
+        {/* شريط تحكم سريع */}
+        {(onResetFilters || onWipeTransactions) && (
           <div className='flex items-center gap-1.5 flex-wrap'>
             {onResetFilters && (
               <button
@@ -204,26 +317,28 @@ export default function KpiCards({
               </button>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* البوكسات الثمانية المضغوطة */}
       <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
         {/* 1. صافي السيولة */}
         <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-blue-500 space-y-1'>
           <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
-            <span className='truncate'>صافي السيولة</span>
+            <span className='truncate'>
+              {activeTab === 'home' ? 'صافي سيولة البيت' : 'صافي سيولة الشغل'}
+            </span>
             <Wallet className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p
             className={`text-sm sm:text-base font-bold leading-tight ${
-              netCash < 0 ? 'text-rose-300' : 'text-white'
+              analytics.effectiveNetCash < 0 ? 'text-rose-300' : 'text-white'
             }`}
           >
-            {formatMoney(netCash)}
+            {formatMoney(analytics.effectiveNetCash)}
           </p>
           <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span>دخل: {formatMoney(totalIncome)}</span>
+            <span>دخل: {formatMoney(analytics.effectiveIncome)}</span>
             <span>({analytics.incomeCount} عملية)</span>
           </div>
         </div>
@@ -231,11 +346,13 @@ export default function KpiCards({
         {/* 2. مصاريف البيت المباشرة */}
         <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-rose-500 space-y-1'>
           <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
-            <span className='truncate'>مصاريف البيت</span>
+            <span className='truncate'>
+              {activeTab === 'home' ? 'مصاريف البيت' : 'مصروفات الشغل المباشرة'}
+            </span>
             <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalHouseExpenses)}
+            {formatMoney(analytics.effectiveHouseExpenses)}
           </p>
           <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
             <span>{analytics.expenseCount} مصروف</span>
@@ -250,10 +367,10 @@ export default function KpiCards({
             <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(remainingObligations)}
+            {formatMoney(analytics.effectiveRemaining)}
           </p>
           <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span>التزامات: {formatMoney(totalCharges)}</span>
+            <span>التزامات: {formatMoney(analytics.effectiveCharges)}</span>
             <span>({analytics.chargeCount})</span>
           </div>
         </div>
@@ -265,7 +382,7 @@ export default function KpiCards({
             <Wrench className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalPayments)}
+            {formatMoney(analytics.effectivePayments)}
           </p>
           <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
             <span>نسبة السداد: {analytics.paymentRatio}%</span>
@@ -280,7 +397,7 @@ export default function KpiCards({
             <PiggyBank className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalPersonalPocket)}
+            {formatMoney(analytics.effectivePocket)}
           </p>
           <p className='text-[10px] text-[var(--text-muted)] truncate'>
             من الميزانية: {formatMoney(analytics.fromBudget)}
@@ -308,12 +425,7 @@ export default function KpiCards({
             <Receipt className='w-3.5 h-3.5 shrink-0' />
           </div>
           <p className='text-sm sm:text-base font-bold leading-tight'>
-            {transactions.length ||
-              analytics.expenseCount +
-                analytics.incomeCount +
-                analytics.chargeCount +
-                analytics.paymentCount}{' '}
-            حركة
+            {analytics.totalRowsCount} حركة
           </p>
           <p className='text-[10px] text-[var(--text-muted)] truncate'>
             إيصالات مرفقة: {analytics.receiptsCount}

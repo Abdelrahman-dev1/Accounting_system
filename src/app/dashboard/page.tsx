@@ -11,7 +11,9 @@ import type {
   TransactionItem,
   TransactionType,
 } from '@/lib/types/house';
-import KpiCards from '@/components/dashboard/KpiCards';
+import KpiCards, {
+  type AccountScopeTab,
+} from '@/components/dashboard/KpiCards';
 import QuickTransactionForm from '@/components/dashboard/QuickTransactionForm';
 import FamilyAndEntitiesPanels from '@/components/dashboard/FamilyAndEntitiesPanels';
 import TransactionsLedger from '@/components/dashboard/TransactionsLedger';
@@ -19,17 +21,68 @@ import { Eye, EyeOff, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 const PAGE_SIZE = 10;
+const WORK_CATEGORIES = new Set(['صنايعية وصيانة', 'أقساط وشركات']);
 
 function getTodayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function getTxScope(tx: TransactionItem): AccountScopeTab {
+  if (
+    tx.type === 'charge' ||
+    tx.type === 'payment' ||
+    Boolean(tx.entity_id) ||
+    WORK_CATEGORIES.has((tx.category || '').trim())
+  ) {
+    return 'work';
+  }
+  return 'home';
+}
+const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
+const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
+const CUSTOM_OPTIONS_SYNC_EVENT = 'house_custom_options_synced';
+
+function readCustomList(key: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? Array.from(
+          new Set(parsed.map((x) => String(x || '').trim()).filter(Boolean)),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomList(key: string, items: string[]): string[] {
+  const cleanList = Array.from(
+    new Set(items.map((x) => String(x || '').trim()).filter(Boolean)),
+  );
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(key, JSON.stringify(cleanList));
+      window.dispatchEvent(
+        new CustomEvent(CUSTOM_OPTIONS_SYNC_EVENT, {
+          detail: { key, items: cleanList },
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return cleanList;
+}
 export default function DashboardPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
   const [loading, setLoading] = useState(true);
   const [hideNumbers, setHideNumbers] = useState(false);
+  const [activeTab, setActiveTab] = useState<AccountScopeTab>('home');
 
   const [familyId, setFamilyId] = useState('');
   const [familyName, setFamilyName] = useState('حساب البيت');
@@ -40,7 +93,29 @@ export default function DashboardPage() {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [entities, setEntities] = useState<EntityItem[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [dbCategories, setDbCategories] = useState<string[]>([]);
+  const [extraTypes, setExtraTypes] = useState<string[]>([]);
+  const [extraPaidFrom, setExtraPaidFrom] = useState<string[]>([]);
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setExtraTypes(readCustomList(CUSTOM_TYPES_KEY));
+      setExtraPaidFrom(readCustomList(CUSTOM_PAID_FROM_KEY));
+    };
 
+    syncFromStorage();
+
+    window.addEventListener('storage', syncFromStorage);
+    window.addEventListener(CUSTOM_OPTIONS_SYNC_EVENT, syncFromStorage);
+    window.addEventListener('focus', syncFromStorage);
+    document.addEventListener('visibilitychange', syncFromStorage);
+
+    return () => {
+      window.removeEventListener('storage', syncFromStorage);
+      window.removeEventListener(CUSTOM_OPTIONS_SYNC_EVENT, syncFromStorage);
+      window.removeEventListener('focus', syncFromStorage);
+      document.removeEventListener('visibilitychange', syncFromStorage);
+    };
+  }, []);
   // الفلاتر والـ Pagination
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMember, setFilterMember] = useState('all');
@@ -95,6 +170,33 @@ export default function DashboardPage() {
   const [newEntityName, setNewEntityName] = useState('');
   const [newEntityType, setNewEntityType] = useState<EntityType>('craftsman');
   const [newEntitySpecialty, setNewEntitySpecialty] = useState('');
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  const handleTabChange = useCallback(
+    (tab: AccountScopeTab) => {
+      setActiveTab(tab);
+      setPage(1);
+      if (!editingTxId) {
+        if (tab === 'work') {
+          setTxType('charge');
+          setTxCategory('صنايعية وصيانة');
+        } else {
+          setTxType('expense');
+          setTxCategory('أكل وطلبات');
+          setTxEntityId('');
+        }
+      }
+    },
+    [editingTxId],
+  );
 
   const formatMoney = useCallback(
     (val: number) => {
@@ -134,7 +236,7 @@ export default function DashboardPage() {
     setCurrentMember(me);
     setFamilyId(me.family_id);
 
-    const [famRes, memRes, entRes, txRes] = await Promise.all([
+    const [famRes, memRes, entRes, txRes, catRes] = await Promise.all([
       supabase
         .from('families')
         .select('name, telegram_chat_id')
@@ -156,6 +258,11 @@ export default function DashboardPage() {
         .eq('family_id', me.family_id)
         .order('transaction_date', { ascending: false })
         .order('created_at', { ascending: false }),
+      supabase
+        .from('family_categories')
+        .select('name')
+        .eq('family_id', me.family_id)
+        .order('created_at', { ascending: true }),
     ]);
 
     if (famRes.data?.name) setFamilyName(famRes.data.name);
@@ -163,22 +270,35 @@ export default function DashboardPage() {
     if (memRes.data) setMembers(memRes.data as FamilyMember[]);
     if (entRes.data) setEntities(entRes.data as EntityItem[]);
     if (txRes.data) setTransactions(txRes.data as TransactionItem[]);
+    if (catRes.data) {
+      setDbCategories(
+        catRes.data
+          .map((row: { name?: string }) => (row.name || '').trim())
+          .filter(Boolean),
+      );
+    }
 
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const entityParam = params.get('entity');
       const txParam = params.get('tx');
-      if (entityParam) setFilterEntity(entityParam);
+      if (entityParam) {
+        setActiveTab('work');
+        setFilterEntity(entityParam);
+      }
       if (txParam && txRes.data) {
         const matched = (txRes.data as TransactionItem[]).find(
           (t) => t.id === txParam,
         );
-        if (matched) setSearchQuery(matched.title);
+        if (matched) {
+          setActiveTab(getTxScope(matched));
+          setSearchQuery(matched.title);
+        }
       }
     }
 
     setLoading(false);
-  }, [supabase]);
+  }, [router, supabase]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -219,8 +339,12 @@ export default function DashboardPage() {
     };
   }, [familyId, supabase]);
 
+  const scopedTransactions = useMemo(() => {
+    return transactions.filter((tx) => getTxScope(tx) === activeTab);
+  }, [transactions, activeTab]);
+
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
+    return scopedTransactions.filter((tx) => {
       const q = searchQuery.trim().toLowerCase();
       if (q) {
         const entityName =
@@ -246,7 +370,7 @@ export default function DashboardPage() {
       return true;
     });
   }, [
-    transactions,
+    scopedTransactions,
     entities,
     members,
     searchQuery,
@@ -280,7 +404,7 @@ export default function DashboardPage() {
     const perEntityCharge: Record<string, number> = {};
     const perEntityPayment: Record<string, number> = {};
 
-    for (const tx of transactions) {
+    for (const tx of scopedTransactions) {
       const amt = Number(tx.amount) || 0;
       perMember[tx.member_id] = (perMember[tx.member_id] || 0) + amt;
 
@@ -319,7 +443,7 @@ export default function DashboardPage() {
       perEntityCharge,
       perEntityPayment,
     };
-  }, [transactions]);
+  }, [scopedTransactions]);
 
   const categories = useMemo(() => {
     const set = new Set<string>([
@@ -330,16 +454,230 @@ export default function DashboardPage() {
       'أقساط وشركات',
       'عام',
     ]);
+    dbCategories.forEach((c) => c && set.add(c));
     transactions.forEach((t) => t.category && set.add(t.category));
     return Array.from(set);
-  }, [transactions]);
+  }, [dbCategories, transactions]);
+
+  const handleAddCategory = useCallback(
+    async (newCat: string) => {
+      const clean = newCat.trim();
+      if (!clean) return;
+      if (familyId) {
+        await supabase
+          .from('family_categories')
+          .insert({ family_id: familyId, name: clean });
+      }
+      setDbCategories((prev) =>
+        prev.includes(clean) ? prev : [...prev, clean],
+      );
+      setStatusMsg(`تم إضافة التصنيف "${clean}".`);
+    },
+    [familyId, supabase],
+  );
+  // ====================
+  // ====================
+  // ====================
+  // ====================
+  // ====================
+  // ====================
+  const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
+  const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
+  const CUSTOM_OPTIONS_SYNC_EVENT = 'house_custom_options_synced';
+
+  function readCustomList(key: string): string[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? Array.from(
+            new Set(parsed.map((x) => String(x || '').trim()).filter(Boolean)),
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeCustomList(key: string, items: string[]): string[] {
+    const cleanList = Array.from(
+      new Set(items.map((x) => String(x || '').trim()).filter(Boolean)),
+    );
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(key, JSON.stringify(cleanList));
+        window.dispatchEvent(
+          new CustomEvent(CUSTOM_OPTIONS_SYNC_EVENT, {
+            detail: { key, items: cleanList },
+          }),
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return cleanList;
+  }
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  const persistExtraList = useCallback((key: string, nextList: string[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(nextList));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  // ====================
+  // ====================
+  // ====================
+const handleAddOption = useCallback(
+  async (field: 'category' | 'paidFrom' | 'type', newValue: string) => {
+    const clean = newValue.trim();
+    if (!clean) return;
+
+    if (field === 'category') {
+      await handleAddCategory(clean);
+      setTxCategory(clean);
+    } else if (field === 'type') {
+      const current = readCustomList(CUSTOM_TYPES_KEY);
+      const next = writeCustomList(CUSTOM_TYPES_KEY, [...current, clean]);
+      setExtraTypes(next);
+      setTxType(clean as TransactionType);
+      setStatusMsg(`تم إضافة نوع العملية "${clean}".`);
+    } else if (field === 'paidFrom') {
+      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+      const next = writeCustomList(CUSTOM_PAID_FROM_KEY, [...current, clean]);
+      setExtraPaidFrom(next);
+      setTxPaidFrom(clean as PaidFromType);
+      setStatusMsg(`تم إضافة مصدر الدفع "${clean}".`);
+    }
+  },
+  [handleAddCategory],
+);
+
+const handleRenameOption = useCallback(
+  async (
+    field: 'category' | 'paidFrom' | 'type',
+    oldValue: string,
+    newValue: string,
+  ) => {
+    const clean = newValue.trim();
+    if (!clean || oldValue === clean) return;
+
+    if (field === 'category') {
+      if (familyId) {
+        await supabase
+          .from('family_categories')
+          .update({ name: clean })
+          .eq('family_id', familyId)
+          .eq('name', oldValue);
+        await supabase
+          .from('transactions')
+          .update({ category: clean })
+          .eq('family_id', familyId)
+          .eq('category', oldValue);
+      }
+      setDbCategories((prev) =>
+        Array.from(
+          new Set(prev.map((item) => (item === oldValue ? clean : item))),
+        ),
+      );
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.category === oldValue ? { ...tx, category: clean } : tx,
+        ),
+      );
+      if (txCategory === oldValue) setTxCategory(clean);
+      setStatusMsg(`تم تعديل التصنيف إلى "${clean}".`);
+    } else if (field === 'type') {
+      const current = readCustomList(CUSTOM_TYPES_KEY);
+      const next = writeCustomList(
+        CUSTOM_TYPES_KEY,
+        current.map((item) => (item === oldValue ? clean : item)),
+      );
+      setExtraTypes(next);
+      if (txType === oldValue) setTxType(clean as TransactionType);
+      setStatusMsg(`تم تعديل نوع العملية إلى "${clean}".`);
+    } else if (field === 'paidFrom') {
+      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+      const next = writeCustomList(
+        CUSTOM_PAID_FROM_KEY,
+        current.map((item) => (item === oldValue ? clean : item)),
+      );
+      setExtraPaidFrom(next);
+      if (txPaidFrom === oldValue) setTxPaidFrom(clean as PaidFromType);
+      setStatusMsg(`تم تعديل مصدر الدفع إلى "${clean}".`);
+    }
+  },
+  [familyId, supabase, txCategory, txType, txPaidFrom],
+);
+
+const handleDeleteOption = useCallback(
+  async (field: 'category' | 'paidFrom' | 'type', value: string) => {
+    if (!value) return;
+
+    if (field === 'category') {
+      if (familyId) {
+        await supabase
+          .from('family_categories')
+          .delete()
+          .eq('family_id', familyId)
+          .eq('name', value);
+        await supabase
+          .from('transactions')
+          .update({ category: 'عام' })
+          .eq('family_id', familyId)
+          .eq('category', value);
+      }
+      setDbCategories((prev) => prev.filter((item) => item !== value));
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.category === value ? { ...tx, category: 'عام' } : tx,
+        ),
+      );
+      if (txCategory === value) setTxCategory('عام');
+      setStatusMsg(`تم حذف التصنيف "${value}".`);
+    } else if (field === 'type') {
+      const current = readCustomList(CUSTOM_TYPES_KEY);
+      const next = writeCustomList(
+        CUSTOM_TYPES_KEY,
+        current.filter((item) => item !== value),
+      );
+      setExtraTypes(next);
+      if (txType === value) setTxType('expense');
+      setStatusMsg(`تم حذف نوع العملية "${value}".`);
+    } else if (field === 'paidFrom') {
+      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+      const next = writeCustomList(
+        CUSTOM_PAID_FROM_KEY,
+        current.filter((item) => item !== value),
+      );
+      setExtraPaidFrom(next);
+      if (txPaidFrom === value) setTxPaidFrom('house_budget');
+      setStatusMsg(`تم حذف مصدر الدفع "${value}".`);
+    }
+  },
+  [familyId, supabase, txCategory, txType, txPaidFrom],
+);
+  // ====================
+  // ====================
+  // ====================
+  // ====================
 
   const resetTxForm = () => {
     setEditingTxId(null);
     setTxTitle('');
     setTxAmount('');
-    setTxType('expense');
-    setTxCategory('أكل وطلبات');
+    setTxType(activeTab === 'work' ? 'charge' : 'expense');
+    setTxCategory(activeTab === 'work' ? 'صنايعية وصيانة' : 'أكل وطلبات');
     setTxEntityId('');
     setTxPaidFrom('house_budget');
     setTxDate(getTodayIsoDate());
@@ -374,19 +712,22 @@ export default function DashboardPage() {
     const numericAmount = parseFloat(txAmount);
     if (!txTitle.trim() || isNaN(numericAmount) || numericAmount < 0) return;
 
+    const finalCategory =
+      txCategory.trim() || (activeTab === 'work' ? 'صنايعية وصيانة' : 'عام');
+
     setSavingTx(true);
     setStatusMsg(null);
 
     let savedTxId = editingTxId;
 
     if (editingTxId) {
-      await supabase
+      const { error: updErr } = await supabase
         .from('transactions')
         .update({
           title: txTitle.trim(),
           amount: numericAmount,
           type: txType,
-          category: txCategory.trim() || 'عام',
+          category: finalCategory,
           entity_id: txEntityId || null,
           paid_from: txPaidFrom,
           transaction_date: txDate || getTodayIsoDate(),
@@ -396,8 +737,15 @@ export default function DashboardPage() {
         })
         .eq('id', editingTxId)
         .eq('family_id', familyId);
+
+      if (updErr) {
+        console.error('[SAVE_TX_UPDATE_ERR]', updErr);
+        setSavingTx(false);
+        setStatusMsg(`خطأ من Supabase أثناء التعديل: ${updErr.message}`);
+        return;
+      }
     } else {
-      const { data: inserted } = await supabase
+      const { data: inserted, error: insErr } = await supabase
         .from('transactions')
         .insert({
           family_id: familyId,
@@ -405,7 +753,7 @@ export default function DashboardPage() {
           title: txTitle.trim(),
           amount: numericAmount,
           type: txType,
-          category: txCategory.trim() || 'عام',
+          category: finalCategory,
           entity_id: txEntityId || null,
           paid_from: txPaidFrom,
           transaction_date: txDate || getTodayIsoDate(),
@@ -414,6 +762,13 @@ export default function DashboardPage() {
         })
         .select('id')
         .single();
+
+      if (insErr) {
+        console.error('[SAVE_TX_INSERT_ERR]', insErr);
+        setSavingTx(false);
+        setStatusMsg(`خطأ من Supabase أثناء الحفظ: ${insErr.message}`);
+        return;
+      }
       savedTxId = inserted?.id ?? null;
     }
 
@@ -424,7 +779,7 @@ export default function DashboardPage() {
         ? `${origin}/dashboard?entity=${txEntityId}`
         : `${origin}/dashboard?tx=${savedTxId}`;
 
-      await supabase.from('reminders').insert({
+      const { error: remErr } = await supabase.from('reminders').insert({
         family_id: familyId,
         transaction_id: savedTxId,
         entity_id: txEntityId || null,
@@ -434,6 +789,16 @@ export default function DashboardPage() {
         target_url: targetUrl,
         is_sent: false,
       });
+
+      if (remErr) {
+        console.error('[SAVE_REMINDER_ERR]', remErr);
+        setSavingTx(false);
+        setStatusMsg(
+          `تم حفظ الحركة، لكن تعذر جدولة التذكير: ${remErr.message}`,
+        );
+        await fetchDashboardData();
+        return;
+      }
     }
 
     setSavingTx(false);
@@ -447,6 +812,7 @@ export default function DashboardPage() {
   };
 
   const handleEditTx = (tx: TransactionItem) => {
+    setActiveTab(getTxScope(tx));
     setEditingTxId(tx.id);
     setTxTitle(tx.title);
     setTxAmount(String(tx.amount));
@@ -471,6 +837,7 @@ export default function DashboardPage() {
       .eq('family_id', familyId);
     setTransactions((prev) => prev.filter((item) => item.id !== id));
   };
+
   async function handleSaveTelegramChatId(e: React.FormEvent) {
     e.preventDefault();
     if (!familyId) {
@@ -591,16 +958,23 @@ export default function DashboardPage() {
         entitiesCount={entities.length}
         membersCount={members.length}
         formatMoney={formatMoney}
-        transactions={transactions}
+        transactions={scopedTransactions}
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={handleResetFilters}
         onWipeTransactions={async () => {
           if (!familyId) return;
+          const idsToDelete = scopedTransactions.map((t) => t.id);
+          if (!idsToDelete.length) return;
           await supabase
             .from('transactions')
             .delete()
-            .eq('family_id', familyId);
-          setTransactions([]);
+            .eq('family_id', familyId)
+            .in('id', idsToDelete);
+          setTransactions((prev) =>
+            prev.filter((item) => !idsToDelete.includes(item.id)),
+          );
         }}
       />
 
@@ -608,6 +982,8 @@ export default function DashboardPage() {
         editingTxId={editingTxId}
         entities={entities}
         categories={categories}
+        extraTypes={extraTypes}
+        extraPaidFrom={extraPaidFrom}
         txTitle={txTitle}
         txAmount={txAmount}
         txType={txType}
@@ -625,6 +1001,10 @@ export default function DashboardPage() {
         onChangeAmount={setTxAmount}
         onChangeType={setTxType}
         onChangeCategory={setTxCategory}
+        onAddCategory={handleAddCategory}
+        onAddOption={handleAddOption}
+        onRenameOption={handleRenameOption}
+        onDeleteOption={handleDeleteOption}
         onChangeEntityId={setTxEntityId}
         onChangePaidFrom={setTxPaidFrom}
         onChangeDate={setTxDate}
@@ -636,6 +1016,9 @@ export default function DashboardPage() {
         onCancelEdit={resetTxForm}
         onSubmit={handleSaveTransaction}
       />
+
+      {/* extraTypes و extraPaidFrom محفوظين للخيارات المضافة حديثاً */}
+      {extraTypes.length > 0 && extraPaidFrom.length > 0 && null}
 
       <FamilyAndEntitiesPanels
         members={members}
