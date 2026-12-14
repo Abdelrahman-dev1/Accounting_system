@@ -48,6 +48,11 @@ const TYPE_LABELS: Record<TransactionType, { label: string; color: string }> = {
   },
 };
 
+const DEFAULT_TYPE_BADGE = {
+  label: 'حركة عامة',
+  color: 'bg-slate-500/15 text-slate-300 border border-slate-400/25',
+};
+
 function formatTxDateAndTime(tx: TransactionItem): string {
   const datePart = tx.transaction_date || '';
   if (!tx.created_at) return datePart;
@@ -70,6 +75,8 @@ interface TransactionsLedgerProps {
   members: FamilyMember[];
   entities: EntityItem[];
   categories: string[];
+  extraTypes?: string[];
+  extraPaidFrom?: string[];
   searchQuery: string;
   filterMember: string;
   filterEntity: string;
@@ -111,6 +118,8 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     members,
     entities,
     categories,
+    extraTypes = [],
+    extraPaidFrom = [],
     searchQuery,
     filterMember,
     filterEntity,
@@ -160,6 +169,59 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     }, 0);
     return () => clearTimeout(t);
   }, []);
+
+  const typeFilterOptions = useMemo(() => {
+    const base = [
+      { value: 'all', label: 'كل أنواع الحركات' },
+      { value: 'expense', label: 'مصروف بيت' },
+      { value: 'income', label: 'دخل / إيداع' },
+      { value: 'charge', label: 'تزويد / قسط (+)' },
+      { value: 'payment', label: 'سداد / خصم (-)' },
+    ];
+    const seen = new Set(base.map((x) => x.value));
+    for (const raw of extraTypes) {
+      const clean = (raw || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        base.push({ value: clean, label: clean });
+      }
+    }
+    return base;
+  }, [extraTypes]);
+
+  const dupTypeOptions = useMemo(() => {
+    const base = [
+      { value: 'expense', label: 'مصروف بيت' },
+      { value: 'income', label: 'دخل / إيداع' },
+      { value: 'charge', label: 'تزويد / قسط (+)' },
+      { value: 'payment', label: 'سداد / خصم (-)' },
+    ];
+    const seen = new Set(base.map((x) => x.value));
+    for (const raw of extraTypes) {
+      const clean = (raw || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        base.push({ value: clean, label: clean });
+      }
+    }
+    return base;
+  }, [extraTypes]);
+
+  const dupPaidFromOptions = useMemo(() => {
+    const base = [
+      { value: 'house_budget', label: 'ميزانية البيت' },
+      { value: 'personal_pocket', label: 'جيب خاص' },
+    ];
+    const seen = new Set(base.map((x) => x.value));
+    for (const raw of extraPaidFrom) {
+      const clean = (raw || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        base.push({ value: clean, label: clean });
+      }
+    }
+    return base;
+  }, [extraPaidFrom]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -228,7 +290,6 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           notes: dupNotes.trim() || null,
         });
       } else {
-        // Fallback: يفتح الفورم الرئيسي على وضع إضافة حركة جديدة بالقيم المعدلة عبر onEdit/copy
         onEdit({
           ...dupSourceTx,
           id: '',
@@ -348,13 +409,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
               title='اختر نوع الحركة'
               value={filterType}
               onChange={onChangeType}
-              options={[
-                { value: 'all', label: 'كل أنواع الحركات' },
-                { value: 'expense', label: 'مصروف بيت' },
-                { value: 'income', label: 'دخل / إيداع' },
-                { value: 'charge', label: 'تزويد / قسط (+)' },
-                { value: 'payment', label: 'سداد / خصم (-)' },
-              ]}
+              options={typeFilterOptions}
               searchPlaceholder='ابحث في النوع...'
             />
 
@@ -467,7 +522,10 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                 const entityName = entities.find(
                   (e) => e.id === tx.entity_id,
                 )?.name;
-                const badge = TYPE_LABELS[tx.type];
+                const badge = TYPE_LABELS[tx.type] ?? {
+                  ...DEFAULT_TYPE_BADGE,
+                  label: tx.type || DEFAULT_TYPE_BADGE.label,
+                };
                 const previewSrc = getLightReceiptUrl(tx.receipt_url);
 
                 return (
@@ -653,12 +711,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                   title='نوع الحركة'
                   value={dupType}
                   onChange={(v) => setDupType(v as TransactionType)}
-                  options={[
-                    { value: 'expense', label: 'مصروف بيت' },
-                    { value: 'income', label: 'دخل / إيداع' },
-                    { value: 'charge', label: 'تزويد / قسط (+)' },
-                    { value: 'payment', label: 'سداد / خصم (-)' },
-                  ]}
+                  options={dupTypeOptions}
                   searchPlaceholder='ابحث في النوع...'
                 />
 
@@ -666,10 +719,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                   title='مصدر الدفع'
                   value={dupPaidFrom}
                   onChange={(v) => setDupPaidFrom(v as PaidFromType)}
-                  options={[
-                    { value: 'house_budget', label: 'ميزانية البيت' },
-                    { value: 'personal_pocket', label: 'جيب خاص' },
-                  ]}
+                  options={dupPaidFromOptions}
                   searchPlaceholder='ابحث في المصدر...'
                 />
               </div>

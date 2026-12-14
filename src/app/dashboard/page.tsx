@@ -23,6 +23,10 @@ import { useRouter } from 'next/navigation';
 const PAGE_SIZE = 10;
 const WORK_CATEGORIES = new Set(['صنايعية وصيانة', 'أقساط وشركات']);
 
+const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
+const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
+const CUSTOM_OPTIONS_SYNC_EVENT = 'house_custom_options_synced';
+
 function getTodayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -38,9 +42,6 @@ function getTxScope(tx: TransactionItem): AccountScopeTab {
   }
   return 'home';
 }
-const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
-const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
-const CUSTOM_OPTIONS_SYNC_EVENT = 'house_custom_options_synced';
 
 function readCustomList(key: string): string[] {
   if (typeof window === 'undefined') return [];
@@ -76,6 +77,7 @@ function writeCustomList(key: string, items: string[]): string[] {
   }
   return cleanList;
 }
+
 export default function DashboardPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -96,6 +98,7 @@ export default function DashboardPage() {
   const [dbCategories, setDbCategories] = useState<string[]>([]);
   const [extraTypes, setExtraTypes] = useState<string[]>([]);
   const [extraPaidFrom, setExtraPaidFrom] = useState<string[]>([]);
+
   useEffect(() => {
     const syncFromStorage = () => {
       setExtraTypes(readCustomList(CUSTOM_TYPES_KEY));
@@ -116,6 +119,7 @@ export default function DashboardPage() {
       document.removeEventListener('visibilitychange', syncFromStorage);
     };
   }, []);
+
   // الفلاتر والـ Pagination
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMember, setFilterMember] = useState('all');
@@ -135,7 +139,7 @@ export default function DashboardPage() {
     dateFrom !== '' ||
     dateTo !== '';
 
-  const handleResetFilters = useCallback(() => {
+  const resetAllFilters = useCallback(() => {
     setSearchQuery('');
     setFilterMember('all');
     setFilterEntity('all');
@@ -170,16 +174,7 @@ export default function DashboardPage() {
   const [newEntityName, setNewEntityName] = useState('');
   const [newEntityType, setNewEntityType] = useState<EntityType>('craftsman');
   const [newEntitySpecialty, setNewEntitySpecialty] = useState('');
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
-  // =============
+
   const handleTabChange = useCallback(
     (tab: AccountScopeTab) => {
       setActiveTab(tab);
@@ -475,202 +470,136 @@ export default function DashboardPage() {
     },
     [familyId, supabase],
   );
-  // ====================
-  // ====================
-  // ====================
-  // ====================
-  // ====================
-  // ====================
-  const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
-  const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
-  const CUSTOM_OPTIONS_SYNC_EVENT = 'house_custom_options_synced';
 
-  function readCustomList(key: string): string[] {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed)
-        ? Array.from(
-            new Set(parsed.map((x) => String(x || '').trim()).filter(Boolean)),
-          )
-        : [];
-    } catch {
-      return [];
-    }
-  }
+  const handleAddOption = useCallback(
+    async (field: 'category' | 'paidFrom' | 'type', newValue: string) => {
+      const clean = newValue.trim();
+      if (!clean) return;
 
-  function writeCustomList(key: string, items: string[]): string[] {
-    const cleanList = Array.from(
-      new Set(items.map((x) => String(x || '').trim()).filter(Boolean)),
-    );
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(key, JSON.stringify(cleanList));
-        window.dispatchEvent(
-          new CustomEvent(CUSTOM_OPTIONS_SYNC_EVENT, {
-            detail: { key, items: cleanList },
-          }),
+      if (field === 'category') {
+        await handleAddCategory(clean);
+        setTxCategory(clean);
+      } else if (field === 'type') {
+        const current = readCustomList(CUSTOM_TYPES_KEY);
+        const next = writeCustomList(CUSTOM_TYPES_KEY, [...current, clean]);
+        setExtraTypes(next);
+        setTxType(clean as TransactionType);
+        setStatusMsg(`تم إضافة نوع العملية "${clean}".`);
+      } else if (field === 'paidFrom') {
+        const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+        const next = writeCustomList(CUSTOM_PAID_FROM_KEY, [...current, clean]);
+        setExtraPaidFrom(next);
+        setTxPaidFrom(clean as PaidFromType);
+        setStatusMsg(`تم إضافة مصدر الدفع "${clean}".`);
+      }
+    },
+    [handleAddCategory],
+  );
+
+  const handleRenameOption = useCallback(
+    async (
+      field: 'category' | 'paidFrom' | 'type',
+      oldValue: string,
+      newValue: string,
+    ) => {
+      const clean = newValue.trim();
+      if (!clean || oldValue === clean) return;
+
+      if (field === 'category') {
+        if (familyId) {
+          await supabase
+            .from('family_categories')
+            .update({ name: clean })
+            .eq('family_id', familyId)
+            .eq('name', oldValue);
+          await supabase
+            .from('transactions')
+            .update({ category: clean })
+            .eq('family_id', familyId)
+            .eq('category', oldValue);
+        }
+        setDbCategories((prev) =>
+          Array.from(
+            new Set(prev.map((item) => (item === oldValue ? clean : item))),
+          ),
         );
-      } catch {
-        // ignore storage errors
+        setTransactions((prev) =>
+          prev.map((tx) =>
+            tx.category === oldValue ? { ...tx, category: clean } : tx,
+          ),
+        );
+        if (txCategory === oldValue) setTxCategory(clean);
+        setStatusMsg(`تم تعديل التصنيف إلى "${clean}".`);
+      } else if (field === 'type') {
+        const current = readCustomList(CUSTOM_TYPES_KEY);
+        const next = writeCustomList(
+          CUSTOM_TYPES_KEY,
+          current.map((item) => (item === oldValue ? clean : item)),
+        );
+        setExtraTypes(next);
+        if (txType === oldValue) setTxType(clean as TransactionType);
+        setStatusMsg(`تم تعديل نوع العملية إلى "${clean}".`);
+      } else if (field === 'paidFrom') {
+        const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+        const next = writeCustomList(
+          CUSTOM_PAID_FROM_KEY,
+          current.map((item) => (item === oldValue ? clean : item)),
+        );
+        setExtraPaidFrom(next);
+        if (txPaidFrom === oldValue) setTxPaidFrom(clean as PaidFromType);
+        setStatusMsg(`تم تعديل مصدر الدفع إلى "${clean}".`);
       }
-    }
-    return cleanList;
-  }
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  // ===========
-  const persistExtraList = useCallback((key: string, nextList: string[]) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(nextList));
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-  // ====================
-  // ====================
-  // ====================
-const handleAddOption = useCallback(
-  async (field: 'category' | 'paidFrom' | 'type', newValue: string) => {
-    const clean = newValue.trim();
-    if (!clean) return;
+    },
+    [familyId, supabase, txCategory, txType, txPaidFrom],
+  );
 
-    if (field === 'category') {
-      await handleAddCategory(clean);
-      setTxCategory(clean);
-    } else if (field === 'type') {
-      const current = readCustomList(CUSTOM_TYPES_KEY);
-      const next = writeCustomList(CUSTOM_TYPES_KEY, [...current, clean]);
-      setExtraTypes(next);
-      setTxType(clean as TransactionType);
-      setStatusMsg(`تم إضافة نوع العملية "${clean}".`);
-    } else if (field === 'paidFrom') {
-      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
-      const next = writeCustomList(CUSTOM_PAID_FROM_KEY, [...current, clean]);
-      setExtraPaidFrom(next);
-      setTxPaidFrom(clean as PaidFromType);
-      setStatusMsg(`تم إضافة مصدر الدفع "${clean}".`);
-    }
-  },
-  [handleAddCategory],
-);
+  const handleDeleteOption = useCallback(
+    async (field: 'category' | 'paidFrom' | 'type', value: string) => {
+      if (!value) return;
 
-const handleRenameOption = useCallback(
-  async (
-    field: 'category' | 'paidFrom' | 'type',
-    oldValue: string,
-    newValue: string,
-  ) => {
-    const clean = newValue.trim();
-    if (!clean || oldValue === clean) return;
-
-    if (field === 'category') {
-      if (familyId) {
-        await supabase
-          .from('family_categories')
-          .update({ name: clean })
-          .eq('family_id', familyId)
-          .eq('name', oldValue);
-        await supabase
-          .from('transactions')
-          .update({ category: clean })
-          .eq('family_id', familyId)
-          .eq('category', oldValue);
+      if (field === 'category') {
+        if (familyId) {
+          await supabase
+            .from('family_categories')
+            .delete()
+            .eq('family_id', familyId)
+            .eq('name', value);
+          await supabase
+            .from('transactions')
+            .update({ category: 'عام' })
+            .eq('family_id', familyId)
+            .eq('category', value);
+        }
+        setDbCategories((prev) => prev.filter((item) => item !== value));
+        setTransactions((prev) =>
+          prev.map((tx) =>
+            tx.category === value ? { ...tx, category: 'عام' } : tx,
+          ),
+        );
+        if (txCategory === value) setTxCategory('عام');
+        setStatusMsg(`تم حذف التصنيف "${value}".`);
+      } else if (field === 'type') {
+        const current = readCustomList(CUSTOM_TYPES_KEY);
+        const next = writeCustomList(
+          CUSTOM_TYPES_KEY,
+          current.filter((item) => item !== value),
+        );
+        setExtraTypes(next);
+        if (txType === value) setTxType('expense');
+        setStatusMsg(`تم حذف نوع العملية "${value}".`);
+      } else if (field === 'paidFrom') {
+        const current = readCustomList(CUSTOM_PAID_FROM_KEY);
+        const next = writeCustomList(
+          CUSTOM_PAID_FROM_KEY,
+          current.filter((item) => item !== value),
+        );
+        setExtraPaidFrom(next);
+        if (txPaidFrom === value) setTxPaidFrom('house_budget');
+        setStatusMsg(`تم حذف مصدر الدفع "${value}".`);
       }
-      setDbCategories((prev) =>
-        Array.from(
-          new Set(prev.map((item) => (item === oldValue ? clean : item))),
-        ),
-      );
-      setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.category === oldValue ? { ...tx, category: clean } : tx,
-        ),
-      );
-      if (txCategory === oldValue) setTxCategory(clean);
-      setStatusMsg(`تم تعديل التصنيف إلى "${clean}".`);
-    } else if (field === 'type') {
-      const current = readCustomList(CUSTOM_TYPES_KEY);
-      const next = writeCustomList(
-        CUSTOM_TYPES_KEY,
-        current.map((item) => (item === oldValue ? clean : item)),
-      );
-      setExtraTypes(next);
-      if (txType === oldValue) setTxType(clean as TransactionType);
-      setStatusMsg(`تم تعديل نوع العملية إلى "${clean}".`);
-    } else if (field === 'paidFrom') {
-      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
-      const next = writeCustomList(
-        CUSTOM_PAID_FROM_KEY,
-        current.map((item) => (item === oldValue ? clean : item)),
-      );
-      setExtraPaidFrom(next);
-      if (txPaidFrom === oldValue) setTxPaidFrom(clean as PaidFromType);
-      setStatusMsg(`تم تعديل مصدر الدفع إلى "${clean}".`);
-    }
-  },
-  [familyId, supabase, txCategory, txType, txPaidFrom],
-);
-
-const handleDeleteOption = useCallback(
-  async (field: 'category' | 'paidFrom' | 'type', value: string) => {
-    if (!value) return;
-
-    if (field === 'category') {
-      if (familyId) {
-        await supabase
-          .from('family_categories')
-          .delete()
-          .eq('family_id', familyId)
-          .eq('name', value);
-        await supabase
-          .from('transactions')
-          .update({ category: 'عام' })
-          .eq('family_id', familyId)
-          .eq('category', value);
-      }
-      setDbCategories((prev) => prev.filter((item) => item !== value));
-      setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.category === value ? { ...tx, category: 'عام' } : tx,
-        ),
-      );
-      if (txCategory === value) setTxCategory('عام');
-      setStatusMsg(`تم حذف التصنيف "${value}".`);
-    } else if (field === 'type') {
-      const current = readCustomList(CUSTOM_TYPES_KEY);
-      const next = writeCustomList(
-        CUSTOM_TYPES_KEY,
-        current.filter((item) => item !== value),
-      );
-      setExtraTypes(next);
-      if (txType === value) setTxType('expense');
-      setStatusMsg(`تم حذف نوع العملية "${value}".`);
-    } else if (field === 'paidFrom') {
-      const current = readCustomList(CUSTOM_PAID_FROM_KEY);
-      const next = writeCustomList(
-        CUSTOM_PAID_FROM_KEY,
-        current.filter((item) => item !== value),
-      );
-      setExtraPaidFrom(next);
-      if (txPaidFrom === value) setTxPaidFrom('house_budget');
-      setStatusMsg(`تم حذف مصدر الدفع "${value}".`);
-    }
-  },
-  [familyId, supabase, txCategory, txType, txPaidFrom],
-);
-  // ====================
-  // ====================
-  // ====================
-  // ====================
+    },
+    [familyId, supabase, txCategory, txType, txPaidFrom],
+  );
 
   const resetTxForm = () => {
     setEditingTxId(null);
@@ -884,17 +813,6 @@ const handleDeleteOption = useCallback(
     }
   };
 
-  const resetAllFilters = () => {
-    setSearchQuery('');
-    setFilterMember('all');
-    setFilterEntity('all');
-    setFilterType('all');
-    setFilterCategory('all');
-    setDateFrom('');
-    setDateTo('');
-    setPage(1);
-  };
-
   if (loading) {
     return (
       <div className='min-h-screen flex items-center justify-center text-sm font-medium text-[var(--text-muted)]'>
@@ -962,7 +880,7 @@ const handleDeleteOption = useCallback(
         activeTab={activeTab}
         onTabChange={handleTabChange}
         hasActiveFilters={hasActiveFilters}
-        onResetFilters={handleResetFilters}
+        onResetFilters={resetAllFilters}
         onWipeTransactions={async () => {
           if (!familyId) return;
           const idsToDelete = scopedTransactions.map((t) => t.id);
@@ -1017,9 +935,6 @@ const handleDeleteOption = useCallback(
         onSubmit={handleSaveTransaction}
       />
 
-      {/* extraTypes و extraPaidFrom محفوظين للخيارات المضافة حديثاً */}
-      {extraTypes.length > 0 && extraPaidFrom.length > 0 && null}
-
       <FamilyAndEntitiesPanels
         members={members}
         entities={entities}
@@ -1056,6 +971,8 @@ const handleDeleteOption = useCallback(
         members={members}
         entities={entities}
         categories={categories}
+        extraTypes={extraTypes}
+        extraPaidFrom={extraPaidFrom}
         searchQuery={searchQuery}
         filterMember={filterMember}
         filterEntity={filterEntity}
@@ -1098,6 +1015,30 @@ const handleDeleteOption = useCallback(
         onPageChange={setPage}
         onEdit={handleEditTx}
         onDelete={handleDeleteTx}
+        onDuplicateAsNew={async (draft) => {
+          if (!currentMember || !familyId) return;
+          const { error } = await supabase.from('transactions').insert({
+            family_id: familyId,
+            member_id: draft.member_id || currentMember.id,
+            title: draft.title,
+            amount: draft.amount,
+            type: draft.type,
+            category: draft.category,
+            paid_from: draft.paid_from,
+            entity_id: draft.entity_id,
+            transaction_date: draft.transaction_date,
+            notes: draft.notes,
+            receipt_url: null,
+          });
+
+          if (error) {
+            setStatusMsg(`خطأ أثناء تسجيل الحركة المكررة: ${error.message}`);
+            return;
+          }
+
+          setStatusMsg('تم تسجيل الحركة الجديدة بنجاح.');
+          await fetchDashboardData();
+        }}
       />
     </main>
   );

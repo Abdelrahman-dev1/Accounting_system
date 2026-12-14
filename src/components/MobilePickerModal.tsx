@@ -81,35 +81,35 @@ export function MobilePickerModal({
     setNewOptionText('');
   };
 
-const handleAddSubmit = async (e?: React.SyntheticEvent) => {
-  e?.preventDefault();
-  if (!onAddOption) return;
-  const clean = newOptionText.trim();
-  if (!clean) return;
-  setBusyAction(true);
-  try {
-    await onAddOption(clean);
-    setNewOptionText('');
-    setAddingMode(false);
-  } finally {
-    setBusyAction(false);
-  }
-};
+  const handleAddSubmit = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
+    if (!onAddOption) return;
+    const clean = newOptionText.trim();
+    if (!clean) return;
+    setBusyAction(true);
+    try {
+      await onAddOption(clean);
+      setNewOptionText('');
+      setAddingMode(false);
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
-const handleEditSubmit = async (e?: React.SyntheticEvent) => {
-  e?.preventDefault();
-  if (!onEditOption || !editingOpt) return;
-  const clean = editText.trim();
-  if (!clean) return;
-  setBusyAction(true);
-  try {
-    await onEditOption(editingOpt, clean);
-    setEditingOpt(null);
-    setEditText('');
-  } finally {
-    setBusyAction(false);
-  }
-};
+  const handleEditSubmit = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
+    if (!onEditOption || !editingOpt) return;
+    const clean = editText.trim();
+    if (!clean) return;
+    setBusyAction(true);
+    try {
+      await onEditOption(editingOpt, clean);
+      setEditingOpt(null);
+      setEditText('');
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const handleDeleteClick = async (opt: PickerOption) => {
     if (!onDeleteOption) return;
@@ -123,6 +123,8 @@ const handleEditSubmit = async (e?: React.SyntheticEvent) => {
       setBusyAction(false);
     }
   };
+
+  const hasSearchQuery = query.trim().length > 0;
 
   return (
     <>
@@ -143,17 +145,19 @@ const handleEditSubmit = async (e?: React.SyntheticEvent) => {
 
       {open && (
         <div
-          className='fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4'
+          className='fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4'
           onClick={handleCloseModal}
         >
           <div
-            className='w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-3.5 space-y-3 max-h-[80vh] flex flex-col'
+            className='w-full max-w-md rounded-2xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-3.5 space-y-2.5 max-h-[82vh] flex flex-col'
             onClick={(e) => e.stopPropagation()}
           >
             {/* هيدر المودال */}
-            <div className='flex items-center justify-between gap-2'>
-              <h3 className='text-sm font-bold text-blue-300'>{title}</h3>
-              <div className='flex items-center gap-1.5'>
+            <div className='flex items-center justify-between gap-2 shrink-0'>
+              <h3 className='text-sm font-bold text-blue-300 truncate'>
+                {title}
+              </h3>
+              <div className='flex items-center gap-1.5 shrink-0'>
                 {onAddOption && (
                   <button
                     type='button'
@@ -177,9 +181,10 @@ const handleEditSubmit = async (e?: React.SyntheticEvent) => {
                 </button>
               </div>
             </div>
+
             {/* إضافة عنصر جديد داخل المودال */}
             {addingMode && onAddOption && (
-              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
+              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5 shrink-0'>
                 <input
                   type='text'
                   value={newOptionText}
@@ -214,7 +219,7 @@ const handleEditSubmit = async (e?: React.SyntheticEvent) => {
 
             {/* تعديل عنصر داخل المودال */}
             {editingOpt && onEditOption && (
-              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
+              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5 shrink-0'>
                 <input
                   type='text'
                   value={editText}
@@ -247,30 +252,41 @@ const handleEditSubmit = async (e?: React.SyntheticEvent) => {
               </div>
             )}
 
-            {/* شريط البحث داخل المودال */}
-            <div className='item-mid px-2.5 py-2 rounded-xl flex items-center gap-2 focus-within:border-blue-400'>
-              <Search className='w-4 h-4 text-[var(--text-muted)] shrink-0' />
-              <input
-                type='text'
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
-              />
-              {query.trim().length > 0 && (
-                <button
-                  type='button'
-                  onClick={() => setQuery('')}
-                  aria-label='مسح البحث'
-                  className='p-1 rounded-lg text-rose-300/80 hover:text-rose-200 hover:bg-rose-500/15 cursor-pointer'
-                >
-                  <X className='w-3.5 h-3.5' />
-                </button>
-              )}
+            {/* شريط البحث السريع + بوكس عدد العناصر */}
+            <div className='flex items-center gap-2 shrink-0'>
+              <div className='flex-1 min-w-0 item-mid px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 focus-within:border-blue-400'>
+                <Search className='w-3.5 h-3.5 text-[var(--text-muted)] shrink-0' />
+                <input
+                  type='text'
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className='w-full bg-transparent text-xs outline-none min-w-0'
+                />
+                {hasSearchQuery && (
+                  <button
+                    type='button'
+                    onClick={() => setQuery('')}
+                    aria-label='مسح البحث'
+                    className='p-0.5 rounded-md text-rose-300/80 hover:text-rose-200 hover:bg-rose-500/15 cursor-pointer shrink-0'
+                  >
+                    <X className='w-3 h-3' />
+                  </button>
+                )}
+              </div>
+
+              <div
+                title='عدد العناصر'
+                className='px-2.5 py-1.5 rounded-xl bg-blue-500/10 border border-blue-400/25 text-[11px] font-semibold text-blue-200 whitespace-nowrap shrink-0'
+              >
+                {hasSearchQuery
+                  ? `${filtered.length} / ${options.length}`
+                  : `${options.length} عنصر`}
+              </div>
             </div>
 
-            {/* قائمة الاختيارات */}
-            <div className='overflow-y-auto space-y-1 pr-0.5 flex-1'>
+            {/* قائمة الاختيارات مع سكرول داخلي */}
+            <div className='overflow-y-auto overscroll-contain space-y-1 pr-0.5 flex-1 min-h-0'>
               {filtered.length === 0 ? (
                 <p className='text-xs text-[var(--text-muted)] text-center py-6'>
                   لا توجد نتائج مطابقة
