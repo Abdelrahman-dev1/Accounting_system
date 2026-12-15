@@ -28,6 +28,21 @@ interface ReminderResult {
   reason?: string;
 }
 
+const TX_TYPE_AR: Record<string, string> = {
+  expense: "مصروف بيت (خارج من البيت)",
+  work_expense: "مصروف شغل (خارج للشغل)",
+  income: "دخل / إيداع (داخل للبيت)",
+  work_income: "دخل / عهدة شغل (داخل للشغل)",
+  charge: "تزويد حساب / قسط (+)",
+  payment: "تنقيص حساب / سداد قسط (-)",
+};
+
+const PAID_FROM_AR: Record<string, string> = {
+  house_budget: "من ميزانية البيت",
+  personal_pocket: "دفع شخصي / من الجيب",
+  work_custody: "عهدة الشغل",
+};
+
 function getAppBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (!envUrl) return DEFAULT_APP_BASE_URL;
@@ -65,6 +80,20 @@ function maskChatId(chatId: string): string {
 
 function isValidTelegramChatId(chatId: string): boolean {
   return /^-?\d{4,20}$/.test(chatId);
+}
+
+function formatDateTimeAr(isoStr: string | null | undefined): string | null {
+  if (!isoStr) return null;
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr);
+  return d.toLocaleString("ar-EG", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
 }
 
 export async function GET(request: Request) {
@@ -164,6 +193,14 @@ export async function GET(request: Request) {
     new Set(dueReminders.map((r) => r.family_id).filter(Boolean))
   );
 
+  const txIds = Array.from(
+    new Set(dueReminders.map((r) => r.transaction_id).filter(Boolean))
+  );
+
+  const directEntityIds = dueReminders
+    .map((r) => r.entity_id)
+    .filter(Boolean) as string[];
+
   const { data: families, error: famError } = await supabase
     .from("families")
     .select("id, name, telegram_chat_id")
@@ -180,6 +217,90 @@ export async function GET(request: Request) {
       },
       { status: 500 }
     );
+  }
+
+  const txMap = new Map<
+    string,
+    {
+      type: string | null;
+      category: string | null;
+      paid_from: string | null;
+      notes: string | null;
+      transaction_date: string | null;
+      entity_id: string | null;
+      member_id: string | null;
+    }
+  >();
+
+  if (txIds.length > 0) {
+    const { data: txRows } = await supabase
+      .from("transactions")
+      .select(
+        "id, type, category, paid_from, notes, transaction_date, entity_id, member_id"
+      )
+      .in("id", txIds);
+
+    (txRows || []).forEach((t) => {
+      txMap.set(String(t.id), {
+        type: t.type ?? null,
+        category: t.category ?? null,
+        paid_from: t.paid_from ?? null,
+        notes: t.notes ?? null,
+        transaction_date: t.transaction_date ?? null,
+        entity_id: t.entity_id ?? null,
+        member_id: t.member_id ?? null,
+      });
+    });
+  }
+
+  const allEntityIds = Array.from(
+    new Set([
+      ...directEntityIds,
+      ...Array.from(txMap.values())
+        .map((t) => t.entity_id)
+        .filter(Boolean),
+    ])
+  ) as string[];
+
+  const entityMap = new Map<
+    string,
+    { name: string; type: string | null; specialty: string | null }
+  >();
+
+  if (allEntityIds.length > 0) {
+    const { data: entRows } = await supabase
+      .from("entities")
+      .select("id, name, type, specialty")
+      .in("id", allEntityIds);
+
+    (entRows || []).forEach((e) => {
+      entityMap.set(String(e.id), {
+        name: String(e.name || ""),
+        type: e.type ?? null,
+        specialty: e.specialty ?? null,
+      });
+    });
+  }
+
+  const memberIds = Array.from(
+    new Set(
+      Array.from(txMap.values())
+        .map((t) => t.member_id)
+        .filter(Boolean)
+    )
+  ) as string[];
+
+  const memberMap = new Map<string, string>();
+
+  if (memberIds.length > 0) {
+    const { data: memRows } = await supabase
+      .from("family_members")
+      .select("id, full_name")
+      .in("id", memberIds);
+
+    (memRows || []).forEach((m) => {
+      memberMap.set(String(m.id), String(m.full_name || ""));
+    });
   }
 
   const familyMap = new Map<
@@ -252,13 +373,70 @@ export async function GET(request: Request) {
       ? amountNum.toLocaleString("ar-EG")
       : "0";
     const fullUrl = normalizeTargetUrl(rem.target_url);
-    const linkLine = fullUrl ? `\n🔗 الرابط المباشر: ${fullUrl}` : "";
 
-    const text =
-      `🔔 تذكير من ${fam?.name || "حساب البيت"}\n` +
-      `📌 البند: ${title}\n` +
-      `💰 المبلغ: ${amountText} ج.م` +
-      linkLine;
+    const linkedTx = rem.transaction_id
+      ? txMap.get(String(rem.transaction_id))
+      : undefined;
+    const resolvedEntityId = rem.entity_id || linkedTx?.entity_id || null;
+    const entityInfo = resolvedEntityId
+      ? entityMap.get(String(resolvedEntityId))
+      : undefined;
+    const memberName = linkedTx?.member_id
+      ? memberMap.get(String(linkedTx.member_id))
+      : null;
+
+    const txTypeLabel = linkedTx?.type
+      ? TX_TYPE_AR[linkedTx.type] || linkedTx.type
+      : null;
+    const paidFromLabel = linkedTx?.paid_from
+      ? PAID_FROM_AR[linkedTx.paid_from] || linkedTx.paid_from
+      : null;
+    const remindAtFormatted = formatDateTimeAr(rem.remind_at);
+
+    const lines: string[] = [
+      `🔔 *تذكير مالي من ${fam?.name || "حساب البيت"}*`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `📌 *البند:* ${title}`,
+      `💰 *المبلغ:* ${amountText} ج.م`,
+    ];
+
+    if (txTypeLabel) {
+      lines.push(`🏷️ *نوع العملية:* ${txTypeLabel}`);
+    }
+    if (linkedTx?.category) {
+      lines.push(`📂 *التصنيف:* ${linkedTx.category}`);
+    }
+    if (paidFromLabel) {
+      lines.push(`💳 *مصدر الدفع:* ${paidFromLabel}`);
+    }
+    if (entityInfo?.name) {
+      const entTypeAr =
+        entityInfo.type === "craftsman"
+          ? "صنايعي"
+          : entityInfo.type === "company"
+            ? "شركة"
+            : null;
+      const specPart = entityInfo.specialty ? ` - ${entityInfo.specialty}` : "";
+      const metaPart = entTypeAr ? ` (${entTypeAr}${specPart})` : specPart;
+      lines.push(`🤝 *الطرف الخارجي:* ${entityInfo.name}${metaPart}`);
+    }
+    if (memberName) {
+      lines.push(`👤 *المسجِّل:* ${memberName}`);
+    }
+    if (linkedTx?.transaction_date) {
+      lines.push(`📅 *تاريخ الحركة:* ${linkedTx.transaction_date}`);
+    }
+    if (remindAtFormatted) {
+      lines.push(`⏰ *موعد التذكير:* ${remindAtFormatted}`);
+    }
+    if (linkedTx?.notes && linkedTx.notes.trim()) {
+      lines.push(`📝 *ملاحظات:* ${linkedTx.notes.trim()}`);
+    }
+    if (fullUrl) {
+      lines.push(`🔗 *الرابط المباشر:* ${fullUrl}`);
+    }
+
+    const text = lines.join("\n");
 
     try {
       const tgRes = await fetch(
@@ -269,6 +447,7 @@ export async function GET(request: Request) {
           body: JSON.stringify({
             chat_id: rawChatId,
             text,
+            parse_mode: "Markdown",
             disable_web_page_preview: false,
           }),
           signal: AbortSignal.timeout(TELEGRAM_TIMEOUT_MS),

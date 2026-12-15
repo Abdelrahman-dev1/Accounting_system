@@ -31,27 +31,63 @@ import {
 
 const TYPE_LABELS: Record<TransactionType, { label: string; color: string }> = {
   expense: {
-    label: 'مصروف بيت',
+    label: 'مصروف بيت (خارج من البيت)',
     color: 'bg-rose-500/15 text-rose-200 border border-rose-400/25',
   },
+  work_expense: {
+    label: 'مصروف شغل (خارج للشغل)',
+    color: 'bg-orange-500/15 text-orange-200 border border-orange-400/25',
+  },
   income: {
-    label: 'دخل / إيداع',
+    label: 'دخل / إيداع (داخل للبيت)',
     color: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25',
   },
+  work_income: {
+    label: 'دخل / عهدة شغل (داخل للشغل)',
+    color: 'bg-teal-500/15 text-teal-200 border border-teal-400/25',
+  },
   charge: {
-    label: 'تزويد / قسط (+)',
+    label: 'تزويد حساب / قسط (+)',
     color: 'bg-purple-500/15 text-purple-200 border border-purple-400/25',
   },
   payment: {
-    label: 'سداد / خصم (-)',
+    label: 'تنقيص حساب / سداد قسط (-)',
     color: 'bg-blue-500/15 text-blue-200 border border-blue-400/25',
   },
+};
+
+const PAID_FROM_LABELS: Record<PaidFromType, string> = {
+  house_budget: 'ميزانية البيت',
+  personal_pocket: 'جيب خاص',
+  work_custody: 'عهدة الشغل',
 };
 
 const DEFAULT_TYPE_BADGE = {
   label: 'حركة عامة',
   color: 'bg-slate-500/15 text-slate-300 border border-slate-400/25',
 };
+type LedgerTimePreset = 'all' | 'today' | 'week' | 'month' | 'year';
+
+function computePresetDateFrom(
+  preset: LedgerTimePreset,
+  todayIso: string,
+): string {
+  if (preset === 'all' || !todayIso) return '';
+  if (preset === 'today') return todayIso;
+
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const dateObj = new Date(Date.UTC(y, m - 1, d));
+
+  if (preset === 'week') {
+    dateObj.setUTCDate(dateObj.getUTCDate() - 7);
+  } else if (preset === 'month') {
+    dateObj.setUTCMonth(dateObj.getUTCMonth() - 1);
+  } else if (preset === 'year') {
+    dateObj.setUTCFullYear(dateObj.getUTCFullYear() - 1);
+  }
+
+  return dateObj.toISOString().slice(0, 10);
+}
 
 function formatTxDateAndTime(tx: TransactionItem): string {
   const datePart = tx.transaction_date || '';
@@ -81,7 +117,11 @@ interface TransactionsLedgerProps {
   filterMember: string;
   filterEntity: string;
   filterType: string;
+  filterPaidFrom?: string;
   filterCategory: string;
+  minAmount?: string;
+  maxAmount?: string;
+  attachmentFilter?: string;
   dateFrom: string;
   dateTo: string;
   page: number;
@@ -91,7 +131,11 @@ interface TransactionsLedgerProps {
   onChangeMember: (v: string) => void;
   onChangeEntity: (v: string) => void;
   onChangeType: (v: string) => void;
+  onChangePaidFrom?: (v: string) => void;
   onChangeCategory: (v: string) => void;
+  onChangeMinAmount?: (v: string) => void;
+  onChangeMaxAmount?: (v: string) => void;
+  onChangeAttachmentFilter?: (v: string) => void;
   onChangeDateFrom: (v: string) => void;
   onChangeDateTo: (v: string) => void;
   onResetFilters: () => void;
@@ -124,7 +168,11 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     filterMember,
     filterEntity,
     filterType,
+    filterPaidFrom = 'all',
     filterCategory,
+    minAmount = '',
+    maxAmount = '',
+    attachmentFilter = 'all',
     dateFrom,
     dateTo,
     page,
@@ -134,7 +182,11 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     onChangeMember,
     onChangeEntity,
     onChangeType,
+    onChangePaidFrom,
     onChangeCategory,
+    onChangeMinAmount,
+    onChangeMaxAmount,
+    onChangeAttachmentFilter,
     onChangeDateFrom,
     onChangeDateTo,
     onResetFilters,
@@ -145,7 +197,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
   } = props;
 
   const [isExpanded, setIsExpanded] = useState(true);
-  const [boxHeight, setBoxHeight] = useState<number>(360);
+  const [boxHeight, setBoxHeight] = useState<number>(380);
   const scrollBoxRef = useRef<HTMLDivElement | null>(null);
 
   // مودال إعادة الاستخدام / تسجيل حركة جديدة من سجل قديم
@@ -162,6 +214,23 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
   const [savingDup, setSavingDup] = useState(false);
 
   const [todayIso, setTodayIso] = useState('');
+  const activeTimePreset = useMemo<LedgerTimePreset | null>(() => {
+    if (!dateFrom && !dateTo) return 'all';
+    if (!todayIso || dateTo) return null;
+    if (dateFrom === todayIso) return 'today';
+    if (dateFrom === computePresetDateFrom('week', todayIso)) return 'week';
+    if (dateFrom === computePresetDateFrom('month', todayIso)) return 'month';
+    if (dateFrom === computePresetDateFrom('year', todayIso)) return 'year';
+    return null;
+  }, [dateFrom, dateTo, todayIso]);
+
+  const applyTimePreset = (preset: LedgerTimePreset) => {
+    const baseToday = todayIso || new Date().toISOString().slice(0, 10);
+    if (!todayIso) setTodayIso(baseToday);
+    onChangeDateTo('');
+    onChangeDateFrom(computePresetDateFrom(preset, baseToday));
+    onPageChange(1);
+  };
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -173,10 +242,12 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
   const typeFilterOptions = useMemo(() => {
     const base = [
       { value: 'all', label: 'كل أنواع الحركات' },
-      { value: 'expense', label: 'مصروف بيت' },
-      { value: 'income', label: 'دخل / إيداع' },
-      { value: 'charge', label: 'تزويد / قسط (+)' },
-      { value: 'payment', label: 'سداد / خصم (-)' },
+      { value: 'expense', label: 'مصروف بيت (خارج من البيت)' },
+      { value: 'work_expense', label: 'مصروف شغل (خارج للشغل)' },
+      { value: 'income', label: 'دخل / إيداع (داخل للبيت)' },
+      { value: 'work_income', label: 'دخل / عهدة شغل (داخل للشغل)' },
+      { value: 'charge', label: 'تزويد حساب / قسط (+)' },
+      { value: 'payment', label: 'تنقيص حساب / سداد قسط (-)' },
     ];
     const seen = new Set(base.map((x) => x.value));
     for (const raw of extraTypes) {
@@ -189,12 +260,32 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     return base;
   }, [extraTypes]);
 
+  const paidFromFilterOptions = useMemo(() => {
+    const base = [
+      { value: 'all', label: 'كل مصادر الدفع' },
+      { value: 'house_budget', label: 'من ميزانية البيت' },
+      { value: 'personal_pocket', label: 'دفع شخصي / من الجيب' },
+      { value: 'work_custody', label: 'عهدة الشغل' },
+    ];
+    const seen = new Set(base.map((x) => x.value));
+    for (const raw of extraPaidFrom) {
+      const clean = (raw || '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        base.push({ value: clean, label: clean });
+      }
+    }
+    return base;
+  }, [extraPaidFrom]);
+
   const dupTypeOptions = useMemo(() => {
     const base = [
-      { value: 'expense', label: 'مصروف بيت' },
-      { value: 'income', label: 'دخل / إيداع' },
-      { value: 'charge', label: 'تزويد / قسط (+)' },
-      { value: 'payment', label: 'سداد / خصم (-)' },
+      { value: 'expense', label: 'مصروف بيت (خارج من البيت)' },
+      { value: 'work_expense', label: 'مصروف شغل (خارج للشغل)' },
+      { value: 'income', label: 'دخل / إيداع (داخل للبيت)' },
+      { value: 'work_income', label: 'دخل / عهدة شغل (داخل للشغل)' },
+      { value: 'charge', label: 'تزويد حساب / قسط (+)' },
+      { value: 'payment', label: 'تنقيص حساب / سداد قسط (-)' },
     ];
     const seen = new Set(base.map((x) => x.value));
     for (const raw of extraTypes) {
@@ -209,8 +300,9 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
 
   const dupPaidFromOptions = useMemo(() => {
     const base = [
-      { value: 'house_budget', label: 'ميزانية البيت' },
-      { value: 'personal_pocket', label: 'جيب خاص' },
+      { value: 'house_budget', label: 'من ميزانية البيت' },
+      { value: 'personal_pocket', label: 'دفع شخصي / من الجيب' },
+      { value: 'work_custody', label: 'عهدة الشغل' },
     ];
     const seen = new Set(base.map((x) => x.value));
     for (const raw of extraPaidFrom) {
@@ -228,7 +320,11 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     filterMember !== 'all' ||
     filterEntity !== 'all' ||
     filterType !== 'all' ||
+    filterPaidFrom !== 'all' ||
     filterCategory !== 'all' ||
+    minAmount.trim() !== '' ||
+    maxAmount.trim() !== '' ||
+    attachmentFilter !== 'all' ||
     dateFrom !== '' ||
     dateTo !== '';
 
@@ -357,13 +453,46 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
 
       {isExpanded && (
         <>
+          <div className='item-mid px-2.5 py-2 rounded-xl flex flex-wrap items-center justify-between gap-2'>
+            <span className='text-[11px] font-semibold text-blue-200'>
+              فلترة سريعة بالوقت:
+            </span>
+            <div className='flex flex-wrap items-center gap-1'>
+              {(
+                [
+                  ['today', 'اليوم'],
+                  ['week', 'الأسبوع'],
+                  ['month', 'الشهر'],
+                  ['year', 'السنة'],
+                  ['all', 'الكل'],
+                ] as [LedgerTimePreset, string][]
+              ).map(([presetKey, presetLabel]) => {
+                const isSelected = activeTimePreset === presetKey;
+                return (
+                  <button
+                    key={presetKey}
+                    type='button'
+                    onClick={() => applyTimePreset(presetKey)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600 text-white border-blue-400/50'
+                        : 'bg-white/5 hover:bg-white/10 text-[var(--text-muted)] hover:text-white border-[var(--border-soft)]'
+                    }`}
+                  >
+                    {presetLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5'>
-            {/* بحث + مسح */}
+            {/* بحث شامل + مسح */}
             <div className='item-mid px-2.5 py-1.5 rounded-xl flex items-center gap-2 focus-within:border-blue-400'>
               <Search className='w-4 h-4 text-[var(--text-muted)] shrink-0' />
               <input
                 type='text'
-                placeholder='بحث بالاسم، البند، أو ملاحظة...'
+                placeholder='بحث بالبند، الملاحظة، الاسم، أو المبلغ...'
                 value={searchQuery}
                 onChange={(e) => onChangeSearch(e.target.value)}
                 className='w-full bg-transparent text-xs outline-none min-w-0'
@@ -413,6 +542,17 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
               searchPlaceholder='ابحث في النوع...'
             />
 
+            {/* مصدر الدفع */}
+            {onChangePaidFrom && (
+              <MobilePickerModal
+                title='اختر مصدر الدفع'
+                value={filterPaidFrom}
+                onChange={onChangePaidFrom}
+                options={paidFromFilterOptions}
+                searchPlaceholder='ابحث في مصدر الدفع...'
+              />
+            )}
+
             {/* التصنيفات */}
             <MobilePickerModal
               title='اختر التصنيف'
@@ -425,11 +565,53 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
               searchPlaceholder='ابحث في التصنيف...'
             />
 
+            {/* فلترة السعر: من مبلغ - إلى مبلغ */}
+            <div className='grid grid-cols-2 gap-1.5'>
+              <input
+                type='number'
+                step='0.01'
+                min='0'
+                value={minAmount}
+                onChange={(e) => onChangeMinAmount?.(e.target.value)}
+                placeholder='من مبلغ'
+                aria-label='من مبلغ'
+                className='item-mid px-2.5 py-2 rounded-xl text-xs outline-none focus:border-blue-400'
+              />
+              <input
+                type='number'
+                step='0.01'
+                min='0'
+                value={maxAmount}
+                onChange={(e) => onChangeMaxAmount?.(e.target.value)}
+                placeholder='إلى مبلغ'
+                aria-label='إلى مبلغ'
+                className='item-mid px-2.5 py-2 rounded-xl text-xs outline-none focus:border-blue-400'
+              />
+            </div>
+
+            {/* فلترة المرفقات والملاحظات والروابط */}
+            {onChangeAttachmentFilter && (
+              <MobilePickerModal
+                title='فلترة حسب الإيصال / الملاحظة'
+                value={attachmentFilter}
+                onChange={onChangeAttachmentFilter}
+                options={[
+                  { value: 'all', label: 'كل الحركات (مرفقات وغيرها)' },
+                  { value: 'with_receipt', label: 'بإيصال مرفق فقط' },
+                  { value: 'without_receipt', label: 'بدون إيصال' },
+                  { value: 'with_notes', label: 'بملاحظة مكتوبة' },
+                  { value: 'linked_entity', label: 'مرتبطة بطرف خارجي' },
+                ]}
+                searchPlaceholder='اختر حالة المرفق...'
+              />
+            )}
+
             {/* من تاريخ */}
             <input
               type='date'
               value={dateFrom}
               onChange={(e) => onChangeDateFrom(e.target.value)}
+              aria-label='من تاريخ'
               className='item-mid px-3 py-2 rounded-xl text-xs outline-none'
             />
 
@@ -438,6 +620,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
               type='date'
               value={dateTo}
               onChange={(e) => onChangeDateTo(e.target.value)}
+              aria-label='إلى تاريخ'
               className='item-mid px-3 py-2 rounded-xl text-xs outline-none'
             />
           </div>
@@ -526,6 +709,8 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                   ...DEFAULT_TYPE_BADGE,
                   label: tx.type || DEFAULT_TYPE_BADGE.label,
                 };
+                const paidFromText =
+                  PAID_FROM_LABELS[tx.paid_from] || tx.paid_from;
                 const previewSrc = getLightReceiptUrl(tx.receipt_url);
 
                 return (
@@ -544,6 +729,11 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                         <span className='text-[11px] px-2 py-0.5 rounded-full bg-blue-500/12 text-blue-200'>
                           {tx.category}
                         </span>
+                        {paidFromText && (
+                          <span className='text-[11px] px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-200 border border-amber-400/20'>
+                            {paidFromText}
+                          </span>
+                        )}
                         {entityName && (
                           <span className='text-[11px] px-2 py-0.5 rounded-full bg-purple-500/12 text-purple-200 font-medium'>
                             {entityName}

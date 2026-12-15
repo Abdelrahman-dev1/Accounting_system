@@ -1,7 +1,18 @@
 export type MemberRole = "admin" | "member";
 export type EntityType = "craftsman" | "company";
-export type TransactionType = "expense" | "income" | "charge" | "payment";
-export type PaidFromType = "house_budget" | "personal_pocket";
+
+export type TransactionType =
+  | "expense"
+  | "work_expense"
+  | "income"
+  | "work_income"
+  | "charge"
+  | "payment";
+
+export type PaidFromType =
+  | "house_budget"
+  | "personal_pocket"
+  | "work_custody";
 
 export interface FamilyMember {
   id: string;

@@ -35,8 +35,10 @@ type TimePreset = 'all' | 'today' | 'week' | 'month' | 'year';
 type BoxFilter =
   | 'all'
   | 'house_expense'
+  | 'work_expense'
   | 'personal_expense'
   | 'income'
+  | 'work_income'
   | 'obligations'
   | 'top_category'
   | 'with_receipt';
@@ -81,21 +83,35 @@ function formatTxDateAndTime(tx: TransactionItem): string {
 
 const TYPE_META: Record<TransactionType, { label: string; cls: string }> = {
   expense: {
-    label: 'مصروف',
+    label: 'مصروف بيت (خارج من البيت)',
     cls: 'bg-rose-500/15 text-rose-200 border border-rose-400/25',
   },
+  work_expense: {
+    label: 'مصروف شغل (خارج للشغل)',
+    cls: 'bg-orange-500/15 text-orange-200 border border-orange-400/25',
+  },
   income: {
-    label: 'دخل',
+    label: 'دخل / إيداع (داخل للبيت)',
     cls: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25',
   },
+  work_income: {
+    label: 'دخل / عهدة شغل (داخل للشغل)',
+    cls: 'bg-teal-500/15 text-teal-200 border border-teal-400/25',
+  },
   charge: {
-    label: 'تزويد / قسط (+)',
+    label: 'تزويد حساب / قسط (+)',
     cls: 'bg-purple-500/15 text-purple-200 border border-purple-400/25',
   },
   payment: {
-    label: 'سداد / خصم (-)',
+    label: 'تنقيص حساب / سداد قسط (-)',
     cls: 'bg-blue-500/15 text-blue-200 border border-blue-400/25',
   },
+};
+
+const PAID_FROM_BADGE: Record<PaidFromType, string> = {
+  house_budget: 'ميزانية البيت',
+  personal_pocket: 'جيب خاص',
+  work_custody: 'عهدة الشغل',
 };
 
 export default function ProfilePage() {
@@ -111,14 +127,13 @@ export default function ProfilePage() {
   const [boxFilter, setBoxFilter] = useState<BoxFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [paidFromFilter, setPaidFromFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
 
-  // سلايدر سكرول داخلي للمنطقة
   const listRef = useRef<HTMLDivElement | null>(null);
   const [scrollPercent, setScrollPercent] = useState<number>(0);
 
-  // مودال التعديل أو إعادة التسجيل كحركة جديدة
   const [modalTx, setModalTx] = useState<TransactionItem | null>(null);
   const [modalMode, setModalMode] = useState<'edit' | 'duplicate'>('edit');
   const [editTitle, setEditTitle] = useState('');
@@ -180,7 +195,7 @@ export default function ProfilePage() {
       const sumFam = (
         famTxRes.data as Array<{ amount: number | string; type: string }>
       )
-        .filter((r) => r.type !== 'income')
+        .filter((r) => r.type !== 'income' && r.type !== 'work_income')
         .reduce((acc, r) => acc + (Number(r.amount) || 0), 0);
       setFamilyTotalAll(sumFam);
     }
@@ -214,8 +229,10 @@ export default function ProfilePage() {
 
   const stats = useMemo(() => {
     let houseExpense = 0;
+    let workExpense = 0;
     let personalExpense = 0;
     let income = 0;
+    let workIncome = 0;
     let charges = 0;
     let payments = 0;
     let receiptsCount = 0;
@@ -228,10 +245,17 @@ export default function ProfilePage() {
 
       if (tx.type === 'income') {
         income += amt;
+      } else if (tx.type === 'work_income') {
+        workIncome += amt;
       } else if (tx.type === 'expense') {
+        houseExpense += amt;
         if (tx.paid_from === 'personal_pocket') personalExpense += amt;
-        else houseExpense += amt;
         const cat = tx.category || 'عام';
+        catMap.set(cat, (catMap.get(cat) || 0) + amt);
+      } else if (tx.type === 'work_expense') {
+        workExpense += amt;
+        if (tx.paid_from === 'personal_pocket') personalExpense += amt;
+        const cat = tx.category || 'شغل';
         catMap.set(cat, (catMap.get(cat) || 0) + amt);
       } else if (tx.type === 'charge') {
         charges += amt;
@@ -249,7 +273,7 @@ export default function ProfilePage() {
       }
     }
 
-    const totalOutflow = houseExpense + personalExpense + payments;
+    const totalOutflow = houseExpense + workExpense + payments;
     const shareOfFamily =
       familyTotalAll > 0
         ? Math.min(100, Math.round((totalOutflow / familyTotalAll) * 100))
@@ -263,8 +287,10 @@ export default function ProfilePage() {
       totalAll: totalOutflow + charges,
       totalOutflow,
       houseExpense,
+      workExpense,
       personalExpense,
       income,
+      workIncome,
       netObligations: Math.max(0, charges - payments),
       topCategory,
       topCategoryVal,
@@ -284,13 +310,22 @@ export default function ProfilePage() {
       ) {
         return false;
       }
+      if (boxFilter === 'work_expense' && tx.type !== 'work_expense') {
+        return false;
+      }
       if (
         boxFilter === 'personal_expense' &&
-        !(tx.type === 'expense' && tx.paid_from === 'personal_pocket')
+        !(
+          (tx.type === 'expense' || tx.type === 'work_expense') &&
+          tx.paid_from === 'personal_pocket'
+        )
       ) {
         return false;
       }
       if (boxFilter === 'income' && tx.type !== 'income') {
+        return false;
+      }
+      if (boxFilter === 'work_income' && tx.type !== 'work_income') {
         return false;
       }
       if (
@@ -318,6 +353,10 @@ export default function ProfilePage() {
         return false;
       }
 
+      if (paidFromFilter !== 'all' && tx.paid_from !== paidFromFilter) {
+        return false;
+      }
+
       if (q) {
         const entityName =
           entities.find((e) => e.id === tx.entity_id)?.name.toLowerCase() || '';
@@ -325,6 +364,7 @@ export default function ProfilePage() {
           tx.title.toLowerCase().includes(q) ||
           tx.category.toLowerCase().includes(q) ||
           (tx.notes || '').toLowerCase().includes(q) ||
+          String(tx.amount).includes(q) ||
           entityName.includes(q);
         if (!match) return false;
       }
@@ -336,6 +376,7 @@ export default function ProfilePage() {
     boxFilter,
     categoryFilter,
     typeFilter,
+    paidFromFilter,
     searchQuery,
     entities,
     stats.topCategory,
@@ -562,7 +603,66 @@ export default function ProfilePage() {
           <p className='text-[10px] text-[var(--text-muted)]'>
             {boxFilter === 'house_expense'
               ? 'مفعل • اضغط للإلغاء'
-              : 'اضغط للفلترة'}
+              : 'خارج من البيت'}
+          </p>
+        </button>
+
+        <button
+          type='button'
+          onClick={() => toggleBox('work_expense')}
+          className={`card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-orange-500 transition cursor-pointer space-y-0.5 ${
+            boxFilter === 'work_expense' ? 'ring-2 ring-orange-400' : ''
+          }`}
+        >
+          <div className='flex items-center justify-between text-[11px] text-orange-300 font-semibold'>
+            <span className='truncate'>مصاريف الشغل</span>
+            <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
+          </div>
+          <p className='text-sm sm:text-base font-bold'>
+            {stats.workExpense.toLocaleString('ar-EG')} ج.م
+          </p>
+          <p className='text-[10px] text-[var(--text-muted)]'>
+            {boxFilter === 'work_expense'
+              ? 'مفعل • اضغط للإلغاء'
+              : 'خارج للشغل'}
+          </p>
+        </button>
+
+        <button
+          type='button'
+          onClick={() => toggleBox('income')}
+          className={`card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-emerald-500 transition cursor-pointer space-y-0.5 ${
+            boxFilter === 'income' ? 'ring-2 ring-emerald-400' : ''
+          }`}
+        >
+          <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
+            <span className='truncate'>إيداعاتك / دخل البيت</span>
+            <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+          </div>
+          <p className='text-sm sm:text-base font-bold'>
+            {stats.income.toLocaleString('ar-EG')} ج.م
+          </p>
+          <p className='text-[10px] text-[var(--text-muted)]'>
+            {boxFilter === 'income' ? 'مفعل • اضغط للإلغاء' : 'داخل للبيت'}
+          </p>
+        </button>
+
+        <button
+          type='button'
+          onClick={() => toggleBox('work_income')}
+          className={`card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-teal-500 transition cursor-pointer space-y-0.5 ${
+            boxFilter === 'work_income' ? 'ring-2 ring-teal-400' : ''
+          }`}
+        >
+          <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
+            <span className='truncate'>عهدة / دخل شغل</span>
+            <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+          </div>
+          <p className='text-sm sm:text-base font-bold'>
+            {stats.workIncome.toLocaleString('ar-EG')} ج.م
+          </p>
+          <p className='text-[10px] text-[var(--text-muted)]'>
+            {boxFilter === 'work_income' ? 'مفعل • اضغط للإلغاء' : 'داخل للشغل'}
           </p>
         </button>
 
@@ -583,26 +683,7 @@ export default function ProfilePage() {
           <p className='text-[10px] text-[var(--text-muted)]'>
             {boxFilter === 'personal_expense'
               ? 'مفعل • اضغط للإلغاء'
-              : 'تعويض / جيب شخصي'}
-          </p>
-        </button>
-
-        <button
-          type='button'
-          onClick={() => toggleBox('income')}
-          className={`card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-emerald-500 transition cursor-pointer space-y-0.5 ${
-            boxFilter === 'income' ? 'ring-2 ring-emerald-400' : ''
-          }`}
-        >
-          <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
-            <span className='truncate'>إيداعاتك / دخلك</span>
-            <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold'>
-            {stats.income.toLocaleString('ar-EG')} ج.م
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)]'>
-            {boxFilter === 'income' ? 'مفعل • اضغط للإلغاء' : 'اضغط للفلترة'}
+              : 'دفع شخصي / جيب'}
           </p>
         </button>
 
@@ -655,41 +736,8 @@ export default function ProfilePage() {
             {stats.shareOfFamily}%
           </p>
           <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            منصرفك: {stats.totalOutflow.toLocaleString('ar-EG')} ج.م
-          </p>
-        </div>
-
-        <button
-          type='button'
-          onClick={() => toggleBox('with_receipt')}
-          className={`card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-indigo-500 transition cursor-pointer space-y-0.5 ${
-            boxFilter === 'with_receipt' ? 'ring-2 ring-indigo-400' : ''
-          }`}
-        >
-          <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
-            <span className='truncate'>إيصالاتك المرفقة</span>
-            <Receipt className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold'>
-            {stats.receiptsCount} إيصال
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)]'>
-            {boxFilter === 'with_receipt'
-              ? 'مفعل • اضغط للإلغاء'
-              : `من ${timeScopedTx.length} حركة`}
-          </p>
-        </button>
-
-        <div className='card-mid p-2.5 sm:p-3 text-right border-r-[3px] border-r-teal-500 space-y-0.5'>
-          <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
-            <span className='truncate'>متوسط حركتك</span>
-            <SlidersHorizontal className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold'>
-            {stats.avgTx.toLocaleString('ar-EG')} ج.م
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            إجمالي الفترة: {stats.totalAll.toLocaleString('ar-EG')} ج.م
+            إيصالاتك: {stats.receiptsCount} • متوسط:{' '}
+            {stats.avgTx.toLocaleString('ar-EG')}
           </p>
         </div>
       </section>
@@ -704,6 +752,7 @@ export default function ProfilePage() {
             {(boxFilter !== 'all' ||
               categoryFilter !== 'all' ||
               typeFilter !== 'all' ||
+              paidFromFilter !== 'all' ||
               searchQuery.trim() !== '') && (
               <button
                 type='button'
@@ -711,6 +760,7 @@ export default function ProfilePage() {
                   setBoxFilter('all');
                   setCategoryFilter('all');
                   setTypeFilter('all');
+                  setPaidFromFilter('all');
                   setSearchQuery('');
                   setPage(1);
                 }}
@@ -730,7 +780,7 @@ export default function ProfilePage() {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder='ابحث في بنودك وتصنيفاتك...'
+              placeholder='ابحث في بنودك، تصنيفاتك، أو المبلغ...'
               className='w-full bg-transparent text-xs outline-none min-w-0'
             />
             {searchQuery.trim().length > 0 && (
@@ -749,14 +799,16 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {/* فلاتر سريعة للنوع والتصنيف */}
-        <div className='grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs'>
+        {/* فلاتر سريعة للنوع ومصدر الدفع والتصنيف */}
+        <div className='grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs'>
           <div className='flex items-center gap-1.5 overflow-x-auto pb-0.5'>
             {(
               [
                 ['all', 'كل الأنواع'],
-                ['expense', 'مصروف'],
-                ['income', 'دخل'],
+                ['expense', 'مصروف بيت'],
+                ['work_expense', 'مصروف شغل'],
+                ['income', 'دخل بيت'],
+                ['work_income', 'عهدة شغل'],
                 ['charge', 'تزويد'],
                 ['payment', 'سداد'],
               ] as [string, string][]
@@ -771,6 +823,33 @@ export default function ProfilePage() {
                 className={`px-2 py-1 rounded-lg text-[11px] whitespace-nowrap shrink-0 cursor-pointer ${
                   typeFilter === k
                     ? 'bg-blue-600 text-white font-semibold'
+                    : 'item-mid text-[var(--text-muted)]'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <div className='flex items-center gap-1.5 overflow-x-auto pb-0.5'>
+            {(
+              [
+                ['all', 'كل المصادر'],
+                ['house_budget', 'ميزانية البيت'],
+                ['personal_pocket', 'جيب خاص'],
+                ['work_custody', 'عهدة الشغل'],
+              ] as [string, string][]
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type='button'
+                onClick={() => {
+                  setPaidFromFilter(k);
+                  setPage(1);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] whitespace-nowrap shrink-0 cursor-pointer ${
+                  paidFromFilter === k
+                    ? 'bg-emerald-600 text-white font-semibold'
                     : 'item-mid text-[var(--text-muted)]'
                 }`}
               >
@@ -847,7 +926,12 @@ export default function ProfilePage() {
             </p>
           ) : (
             pagedTx.map((tx) => {
-              const meta = TYPE_META[tx.type];
+              const meta = TYPE_META[tx.type] ?? {
+                label: tx.type,
+                cls: 'bg-slate-500/15 text-slate-300 border border-slate-400/25',
+              };
+              const paidLabel = PAID_FROM_BADGE[tx.paid_from] || tx.paid_from;
+
               return (
                 <div
                   key={tx.id}
@@ -866,9 +950,9 @@ export default function ProfilePage() {
                       <span className='text-[10px] px-2 py-0.5 rounded-full bg-blue-500/12 text-blue-200'>
                         {tx.category}
                       </span>
-                      {tx.paid_from === 'personal_pocket' && (
-                        <span className='text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-200'>
-                          جيب خاص
+                      {paidLabel && (
+                        <span className='text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/20'>
+                          {paidLabel}
                         </span>
                       )}
                     </div>
@@ -1051,10 +1135,14 @@ export default function ProfilePage() {
                   }
                   className='item-mid px-3 py-2 rounded-xl outline-none'
                 >
-                  <option value='expense'>مصروف</option>
-                  <option value='income'>دخل</option>
-                  <option value='charge'>تزويد / قسط (+)</option>
-                  <option value='payment'>سداد / خصم (-)</option>
+                  <option value='expense'>مصروف بيت (خارج من البيت)</option>
+                  <option value='work_expense'>مصروف شغل (خارج للشغل)</option>
+                  <option value='income'>دخل / إيداع (داخل للبيت)</option>
+                  <option value='work_income'>
+                    دخل / عهدة شغل (داخل للشغل)
+                  </option>
+                  <option value='charge'>تزويد حساب / قسط (+)</option>
+                  <option value='payment'>تنقيص حساب / سداد قسط (-)</option>
                 </select>
 
                 <select
@@ -1064,8 +1152,9 @@ export default function ProfilePage() {
                   }
                   className='item-mid px-3 py-2 rounded-xl outline-none'
                 >
-                  <option value='house_budget'>ميزانية البيت</option>
-                  <option value='personal_pocket'>جيب خاص</option>
+                  <option value='house_budget'>من ميزانية البيت</option>
+                  <option value='personal_pocket'>دفع شخصي / من الجيب</option>
+                  <option value='work_custody'>عهدة الشغل</option>
                 </select>
               </div>
 

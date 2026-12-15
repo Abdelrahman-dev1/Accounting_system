@@ -13,13 +13,9 @@ import {
   Mic,
   MicOff,
   ChevronDown,
-  Search,
   FolderPlus,
-  Pencil,
-  Trash2,
   ListChecks,
   History,
-  Check,
   X,
 } from 'lucide-react';
 import { MobilePickerModal } from '../MobilePickerModal';
@@ -165,130 +161,6 @@ function VoiceMicButton({
   );
 }
 
-function CompactSelect({
-  value,
-  onChange,
-  options,
-  placeholder = 'اختر...',
-  searchPlaceholder = 'بحث...',
-}: {
-  value: string;
-  onChange: (val: string) => void;
-  options: SelectOption[];
-  placeholder?: string;
-  searchPlaceholder?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onOutside = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, []);
-
-  const selected = options.find((o) => o.value === value);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
-      (o) =>
-        o.label.toLowerCase().includes(q) ||
-        (o.subLabel && o.subLabel.toLowerCase().includes(q)),
-    );
-  }, [options, query]);
-
-  return (
-    <div ref={wrapRef} className='relative'>
-      <button
-        type='button'
-        onClick={() => setOpen((p) => !p)}
-        className='w-full item-mid px-2.5 py-2 rounded-xl text-xs sm:text-sm flex items-center justify-between gap-2 text-right cursor-pointer'
-      >
-        <span className='truncate'>
-          {selected ? (
-            selected.label
-          ) : (
-            <span className='text-[var(--text-muted)]'>{placeholder}</span>
-          )}
-        </span>
-        <ChevronDown
-          className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
-      </button>
-
-      {open && (
-        <div className='absolute left-0 right-0 mt-1.5 z-40 rounded-xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-1.5 space-y-1.5'>
-          <div className='flex items-center gap-1 bg-white/5 rounded-lg px-2 py-1 border border-[var(--border-soft)]'>
-            <Search className='w-3.5 h-3.5 text-[var(--text-muted)] shrink-0' />
-            <input
-              type='text'
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={searchPlaceholder}
-              className='w-full bg-transparent text-xs outline-none min-w-0'
-            />
-            <VoiceMicButton
-              compact
-              onTranscript={(spoken) =>
-                setQuery((prev) => (prev ? `${prev} ${spoken}` : spoken))
-              }
-            />
-          </div>
-
-          <div className='max-h-52 overflow-y-auto space-y-0.5 pr-0.5'>
-            {filtered.length === 0 ? (
-              <div className='text-[11px] text-[var(--text-muted)] text-center py-3'>
-                لا توجد نتائج مطابقة
-              </div>
-            ) : (
-              filtered.map((opt) => {
-                const isSelected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type='button'
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                      setQuery('');
-                    }}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 text-right cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-600/30 text-blue-200 border border-blue-400/30'
-                        : 'hover:bg-white/10 text-slate-200'
-                    }`}
-                  >
-                    <span className='truncate'>
-                      {opt.label}
-                      {opt.subLabel && (
-                        <span className='text-[10px] text-[var(--text-muted)] mr-1.5'>
-                          ({opt.subLabel})
-                        </span>
-                      )}
-                    </span>
-                    {isSelected && (
-                      <Check className='w-3.5 h-3.5 text-blue-300 shrink-0' />
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function QuickTransactionForm(props: QuickTransactionFormProps) {
   const {
     editingTxId,
@@ -314,9 +186,6 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
     onChangeType,
     onChangeCategory,
     onAddCategory,
-    onAddOption,
-    onRenameOption,
-    onDeleteOption,
     onChangeEntityId,
     onChangePaidFrom,
     onChangeDate,
@@ -328,16 +197,12 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
     onCancelEdit,
     onSubmit,
   } = props;
+
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [addingCategory, setAddingCategory] = useState(false);
   const [recentTitles, setRecentTitles] = useState<string[]>([]);
   const [pastedItems, setPastedItems] = useState<string[]>([]);
-
-  const [activeField, setActiveField] = useState<OptionField | null>(null);
-  const [actionMode, setActionMode] = useState<'add' | 'edit' | null>(null);
-  const [fieldInput, setFieldInput] = useState('');
-  const [busyField, setBusyField] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -355,6 +220,18 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
 
     return () => window.clearTimeout(timer);
   }, []);
+
+  const handleRemoveRecentTitle = (titleToRemove: string) => {
+    setRecentTitles((prev) => {
+      const updated = prev.filter((item) => item !== titleToRemove);
+      try {
+        localStorage.setItem(RECENT_ADMIN_TITLES_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      return updated;
+    });
+  };
 
   const parseListText = (raw: string) => {
     const parts = raw
@@ -382,81 +259,6 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
     }
   };
 
-  const openAddBox = (field: OptionField) => {
-    setShowAddCategory(false);
-    setActiveField(field);
-    setActionMode('add');
-    setFieldInput('');
-  };
-
-  const openEditBox = (field: OptionField, currentValue: string) => {
-    setShowAddCategory(false);
-    setActiveField(field);
-    setActionMode('edit');
-    setFieldInput(currentValue);
-  };
-
-  const closeFieldBox = () => {
-    setActiveField(null);
-    setActionMode(null);
-    setFieldInput('');
-  };
-
-  const applyValueByField = (field: OptionField, val: string) => {
-    if (field === 'category') onChangeCategory(val);
-    if (field === 'paidFrom') onChangePaidFrom(val as PaidFromType);
-    if (field === 'type') onChangeType(val as TransactionType);
-  };
-
-  const handleSaveFieldAction = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeField || !actionMode) return;
-    const clean = fieldInput.trim();
-    if (!clean) return;
-
-    setBusyField(true);
-    try {
-      if (actionMode === 'add') {
-        if (activeField === 'category' && onAddCategory) {
-          await onAddCategory(clean);
-        } else if (onAddOption) {
-          await onAddOption(activeField, clean);
-        }
-        applyValueByField(activeField, clean);
-      } else if (actionMode === 'edit' && onRenameOption) {
-        const currentVal =
-          activeField === 'category'
-            ? txCategory
-            : activeField === 'paidFrom'
-              ? txPaidFrom
-              : txType;
-        if (currentVal && currentVal !== clean) {
-          await onRenameOption(activeField, currentVal, clean);
-          applyValueByField(activeField, clean);
-        }
-      }
-      closeFieldBox();
-    } finally {
-      setBusyField(false);
-    }
-  };
-
-  const handleDeleteFieldValue = async (
-    field: OptionField,
-    currentValue: string,
-    fallbackValue: string,
-  ) => {
-    if (!currentValue || !onDeleteOption) return;
-    setBusyField(true);
-    try {
-      await onDeleteOption(field, currentValue);
-      applyValueByField(field, fallbackValue);
-      if (activeField === field) closeFieldBox();
-    } finally {
-      setBusyField(false);
-    }
-  };
-
   const handleFormSubmit = (e: React.FormEvent) => {
     const clean = txTitle.trim();
     if (clean) {
@@ -473,23 +275,38 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
     }
     onSubmit(e);
   };
-  // ==============
-  // ==============
-  // ==============
-  // ==============
-  // ==============
-  // ==============
-  // ==============
-  // ==============
+
   const typeOptions: SelectOption[] = useMemo(() => {
     const base: SelectOption[] = [
-      { value: 'expense', label: 'مصروف بيت', subLabel: 'خارج من البيت' },
-      { value: 'income', label: 'دخل / إيداع', subLabel: 'داخل للبيت' },
-      { value: 'charge', label: 'تزويد حساب / قسط (+)', subLabel: 'أدمن' },
+      {
+        value: 'expense',
+        label: 'مصروف بيت (خارج من البيت)',
+        subLabel: 'أكل، فواتير، دروس، طلبات البيت',
+      },
+      {
+        value: 'work_expense',
+        label: 'مصروف شغل (خارج للشغل)',
+        subLabel: 'خامات، بنزين، صيانة، عدة، تنفيذ',
+      },
+      {
+        value: 'income',
+        label: 'دخل / إيداع (داخل للبيت)',
+        subLabel: 'مرتب، إيراد بيت، إيداع للبيت',
+      },
+      {
+        value: 'work_income',
+        label: 'دخل / عهدة شغل (داخل للشغل)',
+        subLabel: 'عهدة شغل، دفعة عميل، تمويل شغل',
+      },
+      {
+        value: 'charge',
+        label: 'تزويد حساب / قسط (+) (أدمن)',
+        subLabel: 'تسجيل أو زيادة التزام / قسط / طرف',
+      },
       {
         value: 'payment',
-        label: 'تنقيص حساب / سداد قسط (-)',
-        subLabel: 'أدمن',
+        label: 'تنقيص حساب / سداد قسط (-) (أدمن)',
+        subLabel: 'سداد جزء أو كل التزام / قسط / طرف',
       },
     ];
 
@@ -529,8 +346,21 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
 
   const paidFromOptions: SelectOption[] = useMemo(() => {
     const base: SelectOption[] = [
-      { value: 'house_budget', label: 'من ميزانية البيت' },
-      { value: 'personal_pocket', label: 'دفع شخصي / من الجيب' },
+      {
+        value: 'house_budget',
+        label: 'من ميزانية البيت',
+        subLabel: 'حساب البيت الأساسي',
+      },
+      {
+        value: 'personal_pocket',
+        label: 'دفع شخصي / من الجيب',
+        subLabel: 'جيب خاص / تعويض',
+      },
+      {
+        value: 'work_custody',
+        label: 'عهدة الشغل',
+        subLabel: 'مصاريف من عهدة الشغل',
+      },
     ];
 
     const knownValues = new Set(base.map((item) => item.value));
@@ -546,16 +376,7 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
 
     return merged;
   }, [extraPaidFrom, txPaidFrom]);
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
-  // =======================
+
   const dateInputType = txDate.includes('T') ? 'datetime-local' : 'date';
 
   const [isExpanded, setIsExpanded] = useState(true);
@@ -624,7 +445,7 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               <input
                 type='text'
                 required
-                placeholder='البند (بيت، صنايعي، شركة ماتريال) أو الصق لستة طلبات...'
+                placeholder='البند (بيت، صنايعي، شركة ماتريال، عهدة شغل) أو الصق لستة طلبات...'
                 value={txTitle}
                 onChange={(e) => onChangeTitle(e.target.value)}
                 onPaste={(e) => {
@@ -697,14 +518,31 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                   سابق:
                 </span>
                 {recentTitles.map((item) => (
-                  <button
+                  <div
                     key={item}
-                    type='button'
-                    onClick={() => onChangeTitle(item)}
-                    className='px-2 py-0.5 rounded-lg bg-white/5 hover:bg-white/15 border border-[var(--border-soft)] text-[11px] text-slate-200 whitespace-nowrap shrink-0 cursor-pointer'
+                    className='inline-flex items-center gap-1 rounded-lg bg-white/5 hover:bg-white/10 border border-[var(--border-soft)] text-[11px] text-slate-200 whitespace-nowrap shrink-0 overflow-hidden transition-colors'
                   >
-                    {item}
-                  </button>
+                    <button
+                      type='button'
+                      onClick={() => onChangeTitle(item)}
+                      className='pr-2 pl-1 py-0.5 hover:text-white cursor-pointer'
+                    >
+                      {item}
+                    </button>
+
+                    <button
+                      type='button'
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveRecentTitle(item);
+                      }}
+                      title='حذف من السجل'
+                      aria-label={`حذف ${item}`}
+                      className='pl-1.5 pr-1 py-0.5 text-slate-400 hover:text-rose-400 hover:bg-white/10 cursor-pointer transition-colors'
+                    >
+                      <X className='w-3 h-3' />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -722,67 +560,13 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               className='item-mid px-3 py-2 rounded-xl text-xs sm:text-sm outline-none focus:border-blue-400'
             />
 
-            <div className='space-y-1'>
-              <MobilePickerModal
-                title='اختر نوع العملية'
-                value={txType}
-                onChange={(v) => onChangeType(v as TransactionType)}
-                options={typeOptions}
-                searchPlaceholder='ابحث في نوع العملية...'
-                onAddOption={
-                  onAddOption ? (val) => onAddOption('type', val) : undefined
-                }
-                onEditOption={
-                  onRenameOption
-                    ? (opt, nextLabel) =>
-                        onRenameOption('type', opt.value, nextLabel)
-                    : undefined
-                }
-                onDeleteOption={
-                  onDeleteOption
-                    ? (opt) => onDeleteOption('type', opt.value)
-                    : undefined
-                }
-              />
-              {(onAddOption || onRenameOption || onDeleteOption) && (
-                <div className='flex items-center justify-end gap-1'>
-                  {onAddOption && (
-                    <button
-                      type='button'
-                      onClick={() => openAddBox('type')}
-                      title='إضافة نوع عملية'
-                      className='px-2 py-1 rounded-lg bg-white/5 hover:bg-emerald-500/15 text-emerald-300 text-[11px] inline-flex items-center gap-1 cursor-pointer'
-                    >
-                      <Plus className='w-3 h-3' />
-                      <span>إضافة</span>
-                    </button>
-                  )}
-                  {onRenameOption && txType && (
-                    <button
-                      type='button'
-                      onClick={() => openEditBox('type', txType)}
-                      title='تعديل نوع العملية'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-amber-500/15 text-amber-300 cursor-pointer'
-                    >
-                      <Pencil className='w-3 h-3' />
-                    </button>
-                  )}
-                  {onDeleteOption && txType && (
-                    <button
-                      type='button'
-                      disabled={busyField}
-                      onClick={() =>
-                        handleDeleteFieldValue('type', txType, 'expense')
-                      }
-                      title='حذف نوع العملية'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-rose-500/15 text-rose-300 cursor-pointer disabled:opacity-50'
-                    >
-                      <Trash2 className='w-3 h-3' />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <MobilePickerModal
+              title='اختر نوع العملية'
+              value={txType}
+              onChange={(v) => onChangeType(v as TransactionType)}
+              options={typeOptions}
+              searchPlaceholder='ابحث في نوع العملية...'
+            />
 
             <MobilePickerModal
               title='اختر الطرف الخارجي'
@@ -807,10 +591,7 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                 </div>
                 <button
                   type='button'
-                  onClick={() => {
-                    closeFieldBox();
-                    setShowAddCategory((p) => !p);
-                  }}
+                  onClick={() => setShowAddCategory((p) => !p)}
                   title='إضافة تصنيف جديد'
                   className='item-mid px-2.5 py-2 rounded-xl text-xs text-emerald-300 hover:bg-emerald-500/15 inline-flex items-center gap-1 shrink-0 cursor-pointer'
                 >
@@ -818,34 +599,6 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                   <span className='text-[11px] font-semibold'>جديد</span>
                 </button>
               </div>
-
-              {(onRenameOption || onDeleteOption) && txCategory && (
-                <div className='flex items-center justify-end gap-1'>
-                  {onRenameOption && (
-                    <button
-                      type='button'
-                      onClick={() => openEditBox('category', txCategory)}
-                      title='تعديل التصنيف'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-amber-500/15 text-amber-300 cursor-pointer'
-                    >
-                      <Pencil className='w-3 h-3' />
-                    </button>
-                  )}
-                  {onDeleteOption && (
-                    <button
-                      type='button'
-                      disabled={busyField}
-                      onClick={() =>
-                        handleDeleteFieldValue('category', txCategory, 'عام')
-                      }
-                      title='حذف التصنيف'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-rose-500/15 text-rose-300 cursor-pointer disabled:opacity-50'
-                    >
-                      <Trash2 className='w-3 h-3' />
-                    </button>
-                  )}
-                </div>
-              )}
 
               {showAddCategory && (
                 <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
@@ -876,73 +629,13 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               )}
             </div>
 
-            <div className='space-y-1'>
-              <MobilePickerModal
-                title='اختر مصدر الدفع'
-                value={txPaidFrom}
-                onChange={(v) => onChangePaidFrom(v as PaidFromType)}
-                options={paidFromOptions}
-                searchPlaceholder='ابحث في مصدر الدفع...'
-                onAddOption={
-                  onAddOption
-                    ? (val) => onAddOption('paidFrom', val)
-                    : undefined
-                }
-                onEditOption={
-                  onRenameOption
-                    ? (opt, nextLabel) =>
-                        onRenameOption('paidFrom', opt.value, nextLabel)
-                    : undefined
-                }
-                onDeleteOption={
-                  onDeleteOption
-                    ? (opt) => onDeleteOption('paidFrom', opt.value)
-                    : undefined
-                }
-              />
-              {(onAddOption || onRenameOption || onDeleteOption) && (
-                <div className='flex items-center justify-end gap-1'>
-                  {onAddOption && (
-                    <button
-                      type='button'
-                      onClick={() => openAddBox('paidFrom')}
-                      title='إضافة مصدر دفع'
-                      className='px-2 py-1 rounded-lg bg-white/5 hover:bg-emerald-500/15 text-emerald-300 text-[11px] inline-flex items-center gap-1 cursor-pointer'
-                    >
-                      <Plus className='w-3 h-3' />
-                      <span>إضافة</span>
-                    </button>
-                  )}
-                  {onRenameOption && txPaidFrom && (
-                    <button
-                      type='button'
-                      onClick={() => openEditBox('paidFrom', txPaidFrom)}
-                      title='تعديل مصدر الدفع'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-amber-500/15 text-amber-300 cursor-pointer'
-                    >
-                      <Pencil className='w-3 h-3' />
-                    </button>
-                  )}
-                  {onDeleteOption && txPaidFrom && (
-                    <button
-                      type='button'
-                      disabled={busyField}
-                      onClick={() =>
-                        handleDeleteFieldValue(
-                          'paidFrom',
-                          txPaidFrom,
-                          'house_budget',
-                        )
-                      }
-                      title='حذف مصدر الدفع'
-                      className='p-1 rounded-lg bg-white/5 hover:bg-rose-500/15 text-rose-300 cursor-pointer disabled:opacity-50'
-                    >
-                      <Trash2 className='w-3 h-3' />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <MobilePickerModal
+              title='اختر مصدر الدفع'
+              value={txPaidFrom}
+              onChange={(v) => onChangePaidFrom(v as PaidFromType)}
+              options={paidFromOptions}
+              searchPlaceholder='ابحث في مصدر الدفع...'
+            />
 
             <input
               type={dateInputType}
@@ -976,44 +669,6 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                 }
               />
             </div>
-
-            {activeField && actionMode && (
-              <div className='item-mid p-2 rounded-xl flex items-center gap-1.5 sm:col-span-2 lg:col-span-4'>
-                <input
-                  type='text'
-                  value={fieldInput}
-                  onChange={(e) => setFieldInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleSaveFieldAction(e);
-                    }
-                  }}
-                  placeholder={
-                    actionMode === 'add'
-                      ? 'اكتب القيمة الجديدة...'
-                      : 'اكتب الاسم الجديد...'
-                  }
-                  autoFocus
-                  className='w-full bg-transparent text-xs outline-none min-w-0'
-                />
-                <button
-                  type='button'
-                  disabled={busyField || !fieldInput.trim()}
-                  onClick={(e) => void handleSaveFieldAction(e)}
-                  className='px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-[11px] font-semibold shrink-0 cursor-pointer'
-                >
-                  {busyField ? '...' : 'حفظ'}
-                </button>
-                <button
-                  type='button'
-                  onClick={closeFieldBox}
-                  className='px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-[11px] font-semibold shrink-0 cursor-pointer'
-                >
-                  إلغاء
-                </button>
-              </div>
-            )}
           </div>
 
           <div className='grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-0.5'>

@@ -14,17 +14,47 @@ import {
   Trash2,
   AlertTriangle,
   X,
+  Briefcase,
+  TrendingUp,
 } from 'lucide-react';
 
 export type AccountScopeTab = 'home' | 'work';
+
+export type KpiQuickFilterKey =
+  | 'all'
+  | 'house_expense'
+  | 'work_expense'
+  | 'house_income'
+  | 'work_income'
+  | 'charge'
+  | 'payment'
+  | 'personal_pocket'
+  | 'house_budget'
+  | 'work_custody'
+  | 'top_category'
+  | 'with_receipt'
+  | 'with_notes'
+  | 'with_entity';
 
 export interface KpiTxRow {
   id?: string;
   title?: string | null;
   amount: number | string;
-  type: 'expense' | 'income' | 'charge' | 'payment' | string;
+  type:
+    | 'expense'
+    | 'work_expense'
+    | 'income'
+    | 'work_income'
+    | 'charge'
+    | 'payment'
+    | string;
   category?: string | null;
-  paid_from?: 'house_budget' | 'personal_pocket' | string | null;
+  paid_from?:
+    | 'house_budget'
+    | 'personal_pocket'
+    | 'work_custody'
+    | string
+    | null;
   entity_id?: string | null;
   member_id?: string | null;
   receipt_url?: string | null;
@@ -40,11 +70,17 @@ interface KpiCardsProps {
   remainingObligations: number;
   totalCharges: number;
   totalPayments: number;
+  totalWorkIncome?: number;
+  totalWorkExpenses?: number;
+  totalWorkCustody?: number;
+  totalHouseBudgetOutflow?: number;
   entitiesCount: number;
   membersCount: number;
   transactions?: KpiTxRow[];
   activeTab?: AccountScopeTab;
   onTabChange?: (tab: AccountScopeTab) => void;
+  activeQuickFilter?: KpiQuickFilterKey;
+  onSelectQuickFilter?: (filter: KpiQuickFilterKey) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
   onWipeTransactions?: () => Promise<void> | void;
@@ -59,11 +95,17 @@ export default function KpiCards({
   remainingObligations,
   totalCharges,
   totalPayments,
+  totalWorkIncome,
+  totalWorkExpenses,
+  totalWorkCustody,
+  totalHouseBudgetOutflow,
   entitiesCount,
   membersCount,
   transactions = [],
   activeTab = 'home',
   onTabChange,
+  activeQuickFilter = 'all',
+  onSelectQuickFilter,
   hasActiveFilters = false,
   onResetFilters,
   onWipeTransactions,
@@ -74,17 +116,27 @@ export default function KpiCards({
   const [resettingData, setResettingData] = useState(false);
 
   const analytics = useMemo(() => {
-    let budgetExpenseTotal = 0;
-    let budgetExpenseCount = 0;
-    let pocketTxTotal = 0;
+    let houseExpenseTotal = 0;
+    let houseExpenseCount = 0;
+    let workExpenseTotal = 0;
+    let workExpenseCount = 0;
+    let houseIncomeTotal = 0;
+    let incomeCount = 0;
+    let workIncomeTotal = 0;
+    let workIncomeCount = 0;
+    let chargeCount = 0;
+    let paymentCount = 0;
+
+    let budgetOutflowTotal = 0;
+    let budgetOutflowCount = 0;
+    let pocketOutflowTotal = 0;
     let pocketTxCount = 0;
+    let custodyOutflowTotal = 0;
+    let custodyTxCount = 0;
+
     let receiptsCount = 0;
     let notesCount = 0;
     let linkedEntityTxCount = 0;
-    let expenseCount = 0;
-    let incomeCount = 0;
-    let chargeCount = 0;
-    let paymentCount = 0;
 
     const categoryTotals = new Map<string, number>();
     const activeEntities = new Set<string>();
@@ -98,24 +150,48 @@ export default function KpiCards({
         activeEntities.add(tx.entity_id);
       }
 
-      if (tx.paid_from === 'personal_pocket') {
-        pocketTxTotal += amt;
-        pocketTxCount += 1;
-      } else if (tx.type === 'expense') {
-        budgetExpenseTotal += amt;
-        budgetExpenseCount += 1;
-      }
-
       if (tx.type === 'expense') {
-        expenseCount += 1;
+        houseExpenseTotal += amt;
+        houseExpenseCount += 1;
         const cat = (tx.category || 'عام').trim();
         categoryTotals.set(cat, (categoryTotals.get(cat) || 0) + amt);
+      } else if (tx.type === 'work_expense') {
+        workExpenseTotal += amt;
+        workExpenseCount += 1;
+        const cat = (tx.category || 'شغل').trim();
+        categoryTotals.set(cat, (categoryTotals.get(cat) || 0) + amt);
       } else if (tx.type === 'income') {
+        houseIncomeTotal += amt;
         incomeCount += 1;
+      } else if (tx.type === 'work_income') {
+        workIncomeTotal += amt;
+        workIncomeCount += 1;
       } else if (tx.type === 'charge') {
         chargeCount += 1;
       } else if (tx.type === 'payment') {
         paymentCount += 1;
+      }
+
+      const isOutflowType =
+        tx.type === 'expense' ||
+        tx.type === 'work_expense' ||
+        tx.type === 'payment';
+
+      if (tx.paid_from === 'personal_pocket') {
+        pocketTxCount += 1;
+        if (isOutflowType || tx.type === 'expense') {
+          pocketOutflowTotal += amt;
+        }
+      } else if (tx.paid_from === 'work_custody') {
+        custodyTxCount += 1;
+        if (isOutflowType || tx.type === 'work_expense') {
+          custodyOutflowTotal += amt;
+        }
+      } else {
+        if (isOutflowType || tx.type === 'expense') {
+          budgetOutflowTotal += amt;
+          budgetOutflowCount += 1;
+        }
       }
     }
 
@@ -128,40 +204,91 @@ export default function KpiCards({
       }
     }
 
+    const resolvedHouseExpenses =
+      totalHouseExpenses > 0 ? totalHouseExpenses : houseExpenseTotal;
+    const resolvedWorkExpenses =
+      totalWorkExpenses !== undefined ? totalWorkExpenses : workExpenseTotal;
+    const resolvedHouseIncome =
+      totalIncome > 0 ? totalIncome : houseIncomeTotal;
+    const resolvedWorkIncome =
+      totalWorkIncome !== undefined ? totalWorkIncome : workIncomeTotal;
+    const resolvedPocket =
+      totalPersonalPocket > 0 ? totalPersonalPocket : pocketOutflowTotal;
+    const resolvedBudgetOutflow =
+      totalHouseBudgetOutflow !== undefined
+        ? totalHouseBudgetOutflow
+        : budgetOutflowTotal;
+    const resolvedCustodyUsed =
+      totalWorkCustody !== undefined ? totalWorkCustody : custodyOutflowTotal;
+
     const paymentRatio =
       totalCharges > 0
         ? Math.min(100, Math.round((totalPayments / totalCharges) * 100))
         : 0;
 
     const totalAllOutflow =
-      totalHouseExpenses + totalPersonalPocket + totalPayments;
+      resolvedHouseExpenses +
+      resolvedWorkExpenses +
+      resolvedPocket +
+      resolvedCustodyUsed +
+      totalPayments;
+
+    const workNet = resolvedWorkIncome - resolvedWorkExpenses;
+    const cashSurplusOrDeficit = resolvedHouseIncome - resolvedHouseExpenses;
 
     return {
-      budgetExpenseTotal: budgetExpenseTotal || totalHouseExpenses,
-      budgetExpenseCount,
-      pocketTxTotal: pocketTxTotal || totalPersonalPocket,
+      houseExpenseTotal: resolvedHouseExpenses,
+      houseExpenseCount,
+      workExpenseTotal: resolvedWorkExpenses,
+      workExpenseCount,
+      houseIncomeTotal: resolvedHouseIncome,
+      incomeCount,
+      workIncomeTotal: resolvedWorkIncome,
+      workIncomeCount,
+      chargeCount,
+      paymentCount,
+      budgetOutflowTotal: resolvedBudgetOutflow,
+      budgetOutflowCount,
+      pocketOutflowTotal: resolvedPocket,
       pocketTxCount,
+      custodyOutflowTotal: resolvedCustodyUsed,
+      custodyTxCount,
       receiptsCount,
       notesCount,
       linkedEntityTxCount,
       activeEntitiesCount: activeEntities.size,
-      expenseCount,
-      incomeCount,
-      chargeCount,
-      paymentCount,
       topCategoryName,
       topCategoryAmount,
       categoriesCount: categoryTotals.size,
       paymentRatio,
       totalAllOutflow,
+      workNet,
+      cashSurplusOrDeficit,
     };
   }, [
     transactions,
     totalHouseExpenses,
+    totalWorkExpenses,
+    totalIncome,
+    totalWorkIncome,
     totalPersonalPocket,
+    totalHouseBudgetOutflow,
+    totalWorkCustody,
     totalCharges,
     totalPayments,
   ]);
+
+  const handleBoxClick = (key: KpiQuickFilterKey) => {
+    if (!onSelectQuickFilter) return;
+    onSelectQuickFilter(activeQuickFilter === key ? 'all' : key);
+  };
+
+  const getBoxClass = (key: KpiQuickFilterKey, accentBorder: string) => {
+    const isSelected = activeQuickFilter === key && key !== 'all';
+    return `card-mid p-2.5 sm:p-3 text-right border-r-[3px] ${accentBorder} space-y-1 transition ${
+      onSelectQuickFilter ? 'cursor-pointer hover:bg-white/[0.04]' : ''
+    } ${isSelected ? 'ring-2 ring-blue-400/80 bg-blue-500/[0.07]' : ''}`;
+  };
 
   const handleConfirmWipe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,7 +320,7 @@ export default function KpiCards({
                     : 'bg-white/5 hover:bg-white/10 text-slate-300 border-[var(--border-soft)]'
                 }`}
               >
-                حساب البيت
+                حساب البيت والسيولة
               </button>
               <button
                 type='button'
@@ -204,13 +331,24 @@ export default function KpiCards({
                     : 'bg-white/5 hover:bg-white/10 text-slate-300 border-[var(--border-soft)]'
                 }`}
               >
-                الأطراف والأقساط
+                الشغل والأطراف والأقساط
               </button>
             </>
           ) : (
             <span className='text-[11px] font-semibold text-[var(--text-muted)]'>
               ملخص وتحليلات الحساب
             </span>
+          )}
+
+          {activeQuickFilter !== 'all' && (
+            <button
+              type='button'
+              onClick={() => onSelectQuickFilter?.('all')}
+              className='px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/30 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer'
+            >
+              <span>فلتر بوكس نشط</span>
+              <X className='w-3 h-3' />
+            </button>
           )}
         </div>
 
@@ -248,135 +386,389 @@ export default function KpiCards({
         )}
       </div>
 
-      {/* البوكسات التحليلية الثمانية */}
-      <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
-        {/* 1. صافي السيولة والدخل */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-blue-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
-            <span className='truncate'>صافي السيولة</span>
-            <Wallet className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p
-            className={`text-sm sm:text-base font-bold leading-tight ${
-              netCash < 0 ? 'text-rose-300' : 'text-white'
-            }`}
+      {/* البوكسات التحليلية الثمانية المتفاعلة */}
+      {activeTab === 'home' ? (
+        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
+          {/* 1. صافي السيولة والدخل */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('house_income')}
+            className={getBoxClass('house_income', 'border-r-blue-500')}
           >
-            {formatMoney(netCash)}
-          </p>
-          <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span className='truncate'>دخل: {formatMoney(totalIncome)}</span>
-            <span className='shrink-0'>({analytics.incomeCount} إيداع)</span>
-          </div>
-        </div>
+            <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
+              <span className='truncate'>صافي السيولة</span>
+              <Wallet className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p
+              className={`text-sm sm:text-base font-bold leading-tight ${
+                netCash < 0 ? 'text-rose-300' : 'text-white'
+              }`}
+            >
+              {formatMoney(netCash)}
+            </p>
+            <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
+              <span className='truncate'>
+                دخل البيت: {formatMoney(analytics.houseIncomeTotal)}
+              </span>
+              <span className='shrink-0'>({analytics.incomeCount})</span>
+            </div>
+            <p className='text-[9.5px] text-blue-200/75 truncate'>
+              معادلة: دخل البيت − مصاريف البيت − سداد الالتزامات
+            </p>
+          </button>
 
-        {/* 2. مصاريف البيت المباشرة */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-rose-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
-            <span className='truncate'>مصاريف البيت</span>
-            <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalHouseExpenses)}
-          </p>
-          <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span className='shrink-0'>{analytics.expenseCount} مصروف</span>
-            <span className='truncate'>أعلى: {analytics.topCategoryName}</span>
-          </div>
-        </div>
+          {/* 2. مصاريف البيت المباشرة */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('house_expense')}
+            className={getBoxClass('house_expense', 'border-r-rose-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
+              <span className='truncate'>مصاريف البيت</span>
+              <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.houseExpenseTotal)}
+            </p>
+            <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
+              <span className='shrink-0'>
+                {analytics.houseExpenseCount} حركة
+              </span>
+              <span className='truncate'>
+                أعلى: {analytics.topCategoryName}
+              </span>
+            </div>
+            <p className='text-[9.5px] text-rose-200/75 truncate'>
+              خارج من البيت (أكل، فواتير، دروس، طلبات الأسرة)
+            </p>
+          </button>
 
-        {/* 3. متبقي الأقساط والالتزامات */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-purple-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-purple-300 font-semibold'>
-            <span className='truncate'>متبقي الأقساط/الأطراف</span>
-            <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(remainingObligations)}
-          </p>
-          <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span className='truncate'>
-              التزامات: {formatMoney(totalCharges)}
-            </span>
-            <span className='shrink-0'>({analytics.chargeCount})</span>
-          </div>
-        </div>
+          {/* 3. ميزانية البيت vs الجيب الخاص */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('personal_pocket')}
+            className={getBoxClass('personal_pocket', 'border-r-amber-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-amber-300 font-semibold'>
+              <span className='truncate'>الجيب الخاص / الميزانية</span>
+              <PiggyBank className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.pocketOutflowTotal)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              ميزانية: {formatMoney(analytics.budgetOutflowTotal)} (
+              {analytics.pocketTxCount} جيب)
+            </p>
+            <p className='text-[9.5px] text-amber-200/75 truncate'>
+              توضيح: المنصرف الشخصي مقابل المنصرف من ميزانية البيت
+            </p>
+          </button>
 
-        {/* 4. المدفوع للأطراف ونسبة السداد */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-emerald-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
-            <span className='truncate'>المدفوع للأطراف</span>
-            <Wrench className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalPayments)}
-          </p>
-          <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-            <span className='shrink-0'>
-              نسبة السداد: {analytics.paymentRatio}%
-            </span>
-            <span className='truncate'>({analytics.paymentCount} سداد)</span>
-          </div>
-        </div>
+          {/* 4. فائض أو عجز دخل البيت مقابل مصاريفه */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('house_budget')}
+            className={getBoxClass('house_budget', 'border-r-emerald-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
+              <span className='truncate'>ميزان دخل ومصاريف البيت</span>
+              <TrendingUp className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p
+              className={`text-sm sm:text-base font-bold leading-tight ${
+                analytics.cashSurplusOrDeficit < 0
+                  ? 'text-rose-300'
+                  : 'text-emerald-200'
+              }`}
+            >
+              {formatMoney(analytics.cashSurplusOrDeficit)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {analytics.cashSurplusOrDeficit >= 0
+                ? 'فائض تشغيل منزلي'
+                : 'عجز / صرف أعلى من الدخل'}
+            </p>
+            <p className='text-[9.5px] text-emerald-200/75 truncate'>
+              معادلة: إجمالي دخل البيت − إجمالي مصاريف البيت
+            </p>
+          </button>
 
-        {/* 5. مصدر الدفع: الجيب الخاص مقابل ميزانية البيت */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-amber-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-amber-300 font-semibold'>
-            <span className='truncate'>الجيب الخاص / الميزانية</span>
-            <PiggyBank className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(totalPersonalPocket)}
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            ميزانية: {formatMoney(analytics.budgetExpenseTotal)} (
-            {analytics.pocketTxCount} جيب)
-          </p>
-        </div>
+          {/* 5. أعلى تصنيف صرف */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('top_category')}
+            className={getBoxClass('top_category', 'border-r-cyan-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-cyan-300 font-semibold'>
+              <span className='truncate'>أعلى تصنيف صرف</span>
+              <Layers className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight truncate'>
+              {analytics.topCategoryName}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {formatMoney(analytics.topCategoryAmount)} •{' '}
+              {analytics.categoriesCount} تصنيفات
+            </p>
+            <p className='text-[9.5px] text-cyan-200/75 truncate'>
+              اضغط لفلترة الحركات على أعلى تصنيف مسجل
+            </p>
+          </button>
 
-        {/* 6. أعلى تصنيف إنفاق وعدد التصنيفات */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-cyan-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-cyan-300 font-semibold'>
-            <span className='truncate'>أعلى تصنيف صرف</span>
-            <Layers className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight truncate'>
-            {analytics.topCategoryName}
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            {formatMoney(analytics.topCategoryAmount)} •{' '}
-            {analytics.categoriesCount} تصنيفات
-          </p>
-        </div>
+          {/* 6. الإيصالات والملاحظات */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('with_receipt')}
+            className={getBoxClass('with_receipt', 'border-r-indigo-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
+              <span className='truncate'>الإيصالات والملاحظات</span>
+              <Receipt className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {transactions.length} حركة
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              إيصالات: {analytics.receiptsCount} | ملاحظات:{' '}
+              {analytics.notesCount}
+            </p>
+            <p className='text-[9.5px] text-indigo-200/75 truncate'>
+              اضغط لعرض الحركات المرفق بها صورة إيصال
+            </p>
+          </button>
 
-        {/* 7. الإيصالات والملاحظات */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-indigo-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
-            <span className='truncate'>الإيصالات والملاحظات</span>
-            <Receipt className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {transactions.length} حركة
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            إيصالات: {analytics.receiptsCount} | ملاحظات: {analytics.notesCount}
-          </p>
-        </div>
+          {/* 7. إجمالي المنصرف الكلي */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('all')}
+            className={getBoxClass('all', 'border-r-teal-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
+              <span className='truncate'>إجمالي المنصرف والروابط</span>
+              <Activity className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.totalAllOutflow)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              أطراف: {entitiesCount} ({analytics.linkedEntityTxCount} حركة) |
+              أفراد: {membersCount}
+            </p>
+            <p className='text-[9.5px] text-teal-200/75 truncate'>
+              مجموع كل المصروفات والسداد عبر كل المصادر
+            </p>
+          </button>
 
-        {/* 8. إجمالي المنصرف والأطراف والأفراد */}
-        <div className='card-mid p-2.5 sm:p-3 border-r-[3px] border-r-teal-500 space-y-1'>
-          <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
-            <span className='truncate'>إجمالي المنصرف والروابط</span>
-            <Activity className='w-3.5 h-3.5 shrink-0' />
-          </div>
-          <p className='text-sm sm:text-base font-bold leading-tight'>
-            {formatMoney(analytics.totalAllOutflow)}
-          </p>
-          <p className='text-[10px] text-[var(--text-muted)] truncate'>
-            أطراف: {entitiesCount} ({analytics.linkedEntityTxCount} حركة) |
-            أفراد: {membersCount}
-          </p>
-        </div>
-      </section>
+          {/* 8. ملخص عهدة ومصاريف الشغل السريع */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('work_expense')}
+            className={getBoxClass('work_expense', 'border-r-purple-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-purple-300 font-semibold'>
+              <span className='truncate'>مصاريف وعهدة الشغل</span>
+              <Briefcase className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.workExpenseTotal)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              عهدة/دخل شغل: {formatMoney(analytics.workIncomeTotal)} (
+              {analytics.workExpenseCount} مصروف)
+            </p>
+            <p className='text-[9.5px] text-purple-200/75 truncate'>
+              معادلة صافي الشغل: {formatMoney(analytics.workNet)}
+            </p>
+          </button>
+        </section>
+      ) : (
+        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
+          {/* 1. صافي الشغل (عهدة/دخل شغل - مصاريف شغل) */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('work_income')}
+            className={getBoxClass('work_income', 'border-r-purple-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-purple-300 font-semibold'>
+              <span className='truncate'>صافي حساب الشغل</span>
+              <Briefcase className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p
+              className={`text-sm sm:text-base font-bold leading-tight ${
+                analytics.workNet < 0 ? 'text-rose-300' : 'text-emerald-200'
+              }`}
+            >
+              {formatMoney(analytics.workNet)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {analytics.workNet >= 0
+                ? 'فائض / متبقي عهدة شغل'
+                : 'صرف شغل أعلى من العهدة'}
+            </p>
+            <p className='text-[9.5px] text-purple-200/75 truncate'>
+              معادلة: دخل/عهدة الشغل − مصاريف الشغل
+            </p>
+          </button>
+
+          {/* 2. دخل / عهدة شغل (داخل للشغل) */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('work_income')}
+            className={getBoxClass('work_income', 'border-r-emerald-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
+              <span className='truncate'>دخل / عهدة شغل</span>
+              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.workIncomeTotal)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {analytics.workIncomeCount} حركة عهدة / دفعة شغل
+            </p>
+            <p className='text-[9.5px] text-emerald-200/75 truncate'>
+              مفصول عن دخل البيت لعدم خلط الحسابات
+            </p>
+          </button>
+
+          {/* 3. مصاريف شغل مباشرة (خارج للشغل) */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('work_expense')}
+            className={getBoxClass('work_expense', 'border-r-rose-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
+              <span className='truncate'>مصاريف شغل مباشرة</span>
+              <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.workExpenseTotal)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {analytics.workExpenseCount} حركة خامات / بنزين / تنفيذ
+            </p>
+            <p className='text-[9.5px] text-rose-200/75 truncate'>
+              صرف شغل مباشر دون تغيير حساب قسط/طرف
+            </p>
+          </button>
+
+          {/* 4. عهدة الشغل المستخدمة */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('work_custody')}
+            className={getBoxClass('work_custody', 'border-r-amber-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-amber-300 font-semibold'>
+              <span className='truncate'>منصرف عهدة الشغل</span>
+              <PiggyBank className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(analytics.custodyOutflowTotal)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              {analytics.custodyTxCount} حركة بمصدر عهدة الشغل
+            </p>
+            <p className='text-[9.5px] text-amber-200/75 truncate'>
+              متبقي العهدة:{' '}
+              {formatMoney(
+                analytics.workIncomeTotal - analytics.custodyOutflowTotal,
+              )}
+            </p>
+          </button>
+
+          {/* 5. متبقي الأقساط والالتزامات */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('charge')}
+            className={getBoxClass('charge', 'border-r-blue-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
+              <span className='truncate'>متبقي الأقساط/الأطراف</span>
+              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(remainingObligations)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              تزويد/أقساط: {formatMoney(totalCharges)} ({analytics.chargeCount})
+            </p>
+            <p className='text-[9.5px] text-blue-200/75 truncate'>
+              معادلة: إجمالي التزويد/الأقساط − إجمالي السداد
+            </p>
+          </button>
+
+          {/* 6. المدفوع للأطراف ونسبة السداد */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('payment')}
+            className={getBoxClass('payment', 'border-r-teal-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
+              <span className='truncate'>المدفوع للأطراف</span>
+              <Wrench className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(totalPayments)}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              نسبة السداد: {analytics.paymentRatio}% ({analytics.paymentCount}{' '}
+              سداد)
+            </p>
+            <p className='text-[9.5px] text-teal-200/75 truncate'>
+              تنقيص حساب / سداد قسط أو دفعة لطرف
+            </p>
+          </button>
+
+          {/* 7. الأطراف النشطة والروابط */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('with_entity')}
+            className={getBoxClass('with_entity', 'border-r-cyan-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-cyan-300 font-semibold'>
+              <span className='truncate'>الأطراف والحركات المرتبطة</span>
+              <Layers className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {entitiesCount} طرف
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              حركات مرتبطة: {analytics.linkedEntityTxCount} | نشط:{' '}
+              {analytics.activeEntitiesCount}
+            </p>
+            <p className='text-[9.5px] text-cyan-200/75 truncate'>
+              اضغط لفلترة الحركات المرتبطة بطرف خارجي
+            </p>
+          </button>
+
+          {/* 8. إجمالي حركة الشغل والأطراف */}
+          <button
+            type='button'
+            onClick={() => handleBoxClick('all')}
+            className={getBoxClass('all', 'border-r-indigo-500')}
+          >
+            <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
+              <span className='truncate'>إجمالي حجم الشغل والالتزامات</span>
+              <Activity className='w-3.5 h-3.5 shrink-0' />
+            </div>
+            <p className='text-sm sm:text-base font-bold leading-tight'>
+              {formatMoney(
+                analytics.workIncomeTotal +
+                  analytics.workExpenseTotal +
+                  totalCharges,
+              )}
+            </p>
+            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+              إيصالات: {analytics.receiptsCount} | ملاحظات:{' '}
+              {analytics.notesCount}
+            </p>
+            <p className='text-[9.5px] text-indigo-200/75 truncate'>
+              عهدة شغل + مصاريف شغل + التزامات مسجلة
+            </p>
+          </button>
+        </section>
+      )}
 
       {/* مودال تأكيد البدء من جديد */}
       {resetModalOpen && (

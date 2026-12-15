@@ -13,6 +13,7 @@ import type {
 } from '@/lib/types/house';
 import KpiCards, {
   type AccountScopeTab,
+  type KpiQuickFilterKey,
 } from '@/components/dashboard/KpiCards';
 import QuickTransactionForm from '@/components/dashboard/QuickTransactionForm';
 import FamilyAndEntitiesPanels from '@/components/dashboard/FamilyAndEntitiesPanels';
@@ -21,7 +22,12 @@ import { Eye, EyeOff, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 const PAGE_SIZE = 10;
-const WORK_CATEGORIES = new Set(['صنايعية وصيانة', 'أقساط وشركات']);
+const WORK_CATEGORIES = new Set([
+  'صنايعية وصيانة',
+  'أقساط وشركات',
+  'مصاريف شغل',
+  'عهدة شغل',
+]);
 
 const CUSTOM_TYPES_KEY = 'house_custom_tx_types_v1';
 const CUSTOM_PAID_FROM_KEY = 'house_custom_paid_from_v1';
@@ -33,8 +39,11 @@ function getTodayIsoDate() {
 
 function getTxScope(tx: TransactionItem): AccountScopeTab {
   if (
+    tx.type === 'work_expense' ||
+    tx.type === 'work_income' ||
     tx.type === 'charge' ||
     tx.type === 'payment' ||
+    tx.paid_from === 'work_custody' ||
     Boolean(tx.entity_id) ||
     WORK_CATEGORIES.has((tx.category || '').trim())
   ) {
@@ -85,6 +94,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [hideNumbers, setHideNumbers] = useState(false);
   const [activeTab, setActiveTab] = useState<AccountScopeTab>('home');
+  const [activeQuickFilter, setActiveQuickFilter] =
+    useState<KpiQuickFilterKey>('all');
 
   const [familyId, setFamilyId] = useState('');
   const [familyName, setFamilyName] = useState('حساب البيت');
@@ -125,7 +136,11 @@ export default function DashboardPage() {
   const [filterMember, setFilterMember] = useState('all');
   const [filterEntity, setFilterEntity] = useState('all');
   const [filterType, setFilterType] = useState('all');
+  const [filterPaidFrom, setFilterPaidFrom] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
+  const [attachmentFilter, setAttachmentFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
@@ -135,7 +150,12 @@ export default function DashboardPage() {
     filterMember !== 'all' ||
     filterEntity !== 'all' ||
     filterType !== 'all' ||
+    filterPaidFrom !== 'all' ||
     filterCategory !== 'all' ||
+    minAmount.trim() !== '' ||
+    maxAmount.trim() !== '' ||
+    attachmentFilter !== 'all' ||
+    activeQuickFilter !== 'all' ||
     dateFrom !== '' ||
     dateTo !== '';
 
@@ -144,7 +164,12 @@ export default function DashboardPage() {
     setFilterMember('all');
     setFilterEntity('all');
     setFilterType('all');
+    setFilterPaidFrom('all');
     setFilterCategory('all');
+    setMinAmount('');
+    setMaxAmount('');
+    setAttachmentFilter('all');
+    setActiveQuickFilter('all');
     setDateFrom('');
     setDateTo('');
     setPage(1);
@@ -178,14 +203,17 @@ export default function DashboardPage() {
   const handleTabChange = useCallback(
     (tab: AccountScopeTab) => {
       setActiveTab(tab);
+      setActiveQuickFilter('all');
       setPage(1);
       if (!editingTxId) {
         if (tab === 'work') {
-          setTxType('charge');
+          setTxType('work_expense');
           setTxCategory('صنايعية وصيانة');
+          setTxPaidFrom('work_custody');
         } else {
           setTxType('expense');
           setTxCategory('أكل وطلبات');
+          setTxPaidFrom('house_budget');
           setTxEntityId('');
         }
       }
@@ -277,6 +305,10 @@ export default function DashboardPage() {
       const params = new URLSearchParams(window.location.search);
       const entityParam = params.get('entity');
       const txParam = params.get('tx');
+      const tabParam = params.get('tab');
+      if (tabParam === 'home' || tabParam === 'work') {
+        setActiveTab(tabParam);
+      }
       if (entityParam) {
         setActiveTab('work');
         setFilterEntity(entityParam);
@@ -338,8 +370,69 @@ export default function DashboardPage() {
     return transactions.filter((tx) => getTxScope(tx) === activeTab);
   }, [transactions, activeTab]);
 
+  const topCategoryInScope = useMemo(() => {
+    const catMap = new Map<string, number>();
+    for (const tx of scopedTransactions) {
+      if (tx.type === 'expense' || tx.type === 'work_expense') {
+        const cat = (tx.category || 'عام').trim();
+        catMap.set(cat, (catMap.get(cat) || 0) + (Number(tx.amount) || 0));
+      }
+    }
+    let bestCat = '';
+    let bestAmt = 0;
+    for (const [cat, sum] of catMap.entries()) {
+      if (sum > bestAmt) {
+        bestAmt = sum;
+        bestCat = cat;
+      }
+    }
+    return bestCat;
+  }, [scopedTransactions]);
+
   const filteredTransactions = useMemo(() => {
+    const minVal = minAmount.trim() !== '' ? Number(minAmount) : null;
+    const maxVal = maxAmount.trim() !== '' ? Number(maxAmount) : null;
+
     return scopedTransactions.filter((tx) => {
+      if (activeQuickFilter !== 'all') {
+        if (activeQuickFilter === 'house_expense' && tx.type !== 'expense')
+          return false;
+        if (activeQuickFilter === 'work_expense' && tx.type !== 'work_expense')
+          return false;
+        if (activeQuickFilter === 'house_income' && tx.type !== 'income')
+          return false;
+        if (activeQuickFilter === 'work_income' && tx.type !== 'work_income')
+          return false;
+        if (activeQuickFilter === 'charge' && tx.type !== 'charge')
+          return false;
+        if (activeQuickFilter === 'payment' && tx.type !== 'payment')
+          return false;
+        if (
+          activeQuickFilter === 'personal_pocket' &&
+          tx.paid_from !== 'personal_pocket'
+        )
+          return false;
+        if (
+          activeQuickFilter === 'house_budget' &&
+          tx.paid_from !== 'house_budget'
+        )
+          return false;
+        if (
+          activeQuickFilter === 'work_custody' &&
+          tx.paid_from !== 'work_custody'
+        )
+          return false;
+        if (
+          activeQuickFilter === 'top_category' &&
+          topCategoryInScope &&
+          tx.category !== topCategoryInScope
+        )
+          return false;
+        if (activeQuickFilter === 'with_receipt' && !tx.receipt_url)
+          return false;
+        if (activeQuickFilter === 'with_entity' && !tx.entity_id) return false;
+      }
+
       const q = searchQuery.trim().toLowerCase();
       if (q) {
         const entityName =
@@ -347,10 +440,12 @@ export default function DashboardPage() {
         const memberName =
           members.find((m) => m.id === tx.member_id)?.full_name.toLowerCase() ||
           '';
+        const amtStr = String(tx.amount ?? '');
         const matchText =
           tx.title.toLowerCase().includes(q) ||
           tx.category.toLowerCase().includes(q) ||
           (tx.notes || '').toLowerCase().includes(q) ||
+          amtStr.includes(q) ||
           entityName.includes(q) ||
           memberName.includes(q);
         if (!matchText) return false;
@@ -358,21 +453,43 @@ export default function DashboardPage() {
       if (filterMember !== 'all' && tx.member_id !== filterMember) return false;
       if (filterEntity !== 'all' && tx.entity_id !== filterEntity) return false;
       if (filterType !== 'all' && tx.type !== filterType) return false;
+      if (filterPaidFrom !== 'all' && tx.paid_from !== filterPaidFrom)
+        return false;
       if (filterCategory !== 'all' && tx.category !== filterCategory)
         return false;
+
+      const amtNum = Number(tx.amount) || 0;
+      if (minVal !== null && !Number.isNaN(minVal) && amtNum < minVal)
+        return false;
+      if (maxVal !== null && !Number.isNaN(maxVal) && amtNum > maxVal)
+        return false;
+
+      if (attachmentFilter === 'with_receipt' && !tx.receipt_url) return false;
+      if (attachmentFilter === 'without_receipt' && Boolean(tx.receipt_url))
+        return false;
+      if (attachmentFilter === 'with_notes' && !(tx.notes || '').trim().length)
+        return false;
+      if (attachmentFilter === 'linked_entity' && !tx.entity_id) return false;
+
       if (dateFrom && tx.transaction_date < dateFrom) return false;
       if (dateTo && tx.transaction_date > dateTo) return false;
       return true;
     });
   }, [
     scopedTransactions,
+    activeQuickFilter,
+    topCategoryInScope,
     entities,
     members,
     searchQuery,
     filterMember,
     filterEntity,
     filterType,
+    filterPaidFrom,
     filterCategory,
+    minAmount,
+    maxAmount,
+    attachmentFilter,
     dateFrom,
     dateTo,
   ]);
@@ -390,8 +507,12 @@ export default function DashboardPage() {
 
   const analytics = useMemo(() => {
     let totalIncome = 0;
+    let totalWorkIncome = 0;
     let totalHouseExpenses = 0;
+    let totalWorkExpenses = 0;
     let totalPersonalPocket = 0;
+    let totalWorkCustody = 0;
+    let totalHouseBudgetOutflow = 0;
     let totalCharges = 0;
     let totalPayments = 0;
 
@@ -405,11 +526,25 @@ export default function DashboardPage() {
 
       if (tx.type === 'income') {
         totalIncome += amt;
+      } else if (tx.type === 'work_income') {
+        totalWorkIncome += amt;
       } else if (tx.type === 'expense') {
+        totalHouseExpenses += amt;
         if (tx.paid_from === 'personal_pocket') {
           totalPersonalPocket += amt;
+        } else if (tx.paid_from === 'work_custody') {
+          totalWorkCustody += amt;
         } else {
-          totalHouseExpenses += amt;
+          totalHouseBudgetOutflow += amt;
+        }
+      } else if (tx.type === 'work_expense') {
+        totalWorkExpenses += amt;
+        if (tx.paid_from === 'personal_pocket') {
+          totalPersonalPocket += amt;
+        } else if (tx.paid_from === 'work_custody') {
+          totalWorkCustody += amt;
+        } else {
+          totalHouseBudgetOutflow += amt;
         }
       } else if (tx.type === 'charge') {
         totalCharges += amt;
@@ -419,6 +554,13 @@ export default function DashboardPage() {
         }
       } else if (tx.type === 'payment') {
         totalPayments += amt;
+        if (tx.paid_from === 'personal_pocket') {
+          totalPersonalPocket += amt;
+        } else if (tx.paid_from === 'work_custody') {
+          totalWorkCustody += amt;
+        } else {
+          totalHouseBudgetOutflow += amt;
+        }
         if (tx.entity_id) {
           perEntityPayment[tx.entity_id] =
             (perEntityPayment[tx.entity_id] || 0) + amt;
@@ -426,13 +568,23 @@ export default function DashboardPage() {
       }
     }
 
+    const netCash =
+      totalIncome -
+      (totalHouseBudgetOutflow > 0
+        ? totalHouseBudgetOutflow
+        : totalHouseExpenses);
+
     return {
       totalIncome,
+      totalWorkIncome,
       totalHouseExpenses,
+      totalWorkExpenses,
       totalPersonalPocket,
+      totalWorkCustody,
+      totalHouseBudgetOutflow,
       totalCharges,
       totalPayments,
-      netCash: totalIncome - totalHouseExpenses - totalPayments,
+      netCash,
       remainingObligations: Math.max(0, totalCharges - totalPayments),
       perMember,
       perEntityCharge,
@@ -445,6 +597,8 @@ export default function DashboardPage() {
       'أكل وطلبات',
       'فواتير وخدمات',
       'مواصلات',
+      'مصاريف شغل',
+      'عهدة شغل',
       'صنايعية وصيانة',
       'أقساط وشركات',
       'عام',
@@ -605,10 +759,10 @@ export default function DashboardPage() {
     setEditingTxId(null);
     setTxTitle('');
     setTxAmount('');
-    setTxType(activeTab === 'work' ? 'charge' : 'expense');
+    setTxType(activeTab === 'work' ? 'work_expense' : 'expense');
     setTxCategory(activeTab === 'work' ? 'صنايعية وصيانة' : 'أكل وطلبات');
     setTxEntityId('');
-    setTxPaidFrom('house_budget');
+    setTxPaidFrom(activeTab === 'work' ? 'work_custody' : 'house_budget');
     setTxDate(getTodayIsoDate());
     setTxNotes('');
     setReceiptUrl(null);
@@ -642,7 +796,12 @@ export default function DashboardPage() {
     if (!txTitle.trim() || isNaN(numericAmount) || numericAmount < 0) return;
 
     const finalCategory =
-      txCategory.trim() || (activeTab === 'work' ? 'صنايعية وصيانة' : 'عام');
+      txCategory.trim() ||
+      (txType === 'work_expense' || txType === 'work_income'
+        ? 'مصاريف شغل'
+        : activeTab === 'work'
+          ? 'صنايعية وصيانة'
+          : 'عام');
 
     setSavingTx(true);
     setStatusMsg(null);
@@ -705,8 +864,21 @@ export default function DashboardPage() {
       const origin =
         typeof window !== 'undefined' ? window.location.origin : '';
       const targetUrl = txEntityId
-        ? `${origin}/dashboard?entity=${txEntityId}`
-        : `${origin}/dashboard?tx=${savedTxId}`;
+        ? `${origin}/dashboard?tab=work&entity=${txEntityId}`
+        : `${origin}/dashboard?tab=${getTxScope({
+            id: savedTxId,
+            family_id: familyId,
+            member_id: currentMember.id,
+            entity_id: txEntityId || null,
+            title: txTitle.trim(),
+            amount: numericAmount,
+            type: txType,
+            category: finalCategory,
+            paid_from: txPaidFrom,
+            transaction_date: txDate || getTodayIsoDate(),
+            notes: txNotes.trim() || null,
+            receipt_url: receiptUrl,
+          })}&tx=${savedTxId}`;
 
       const { error: remErr } = await supabase.from('reminders').insert({
         family_id: familyId,
@@ -868,8 +1040,12 @@ export default function DashboardPage() {
       <KpiCards
         netCash={analytics.netCash}
         totalIncome={analytics.totalIncome}
+        totalWorkIncome={analytics.totalWorkIncome}
         totalHouseExpenses={analytics.totalHouseExpenses}
+        totalWorkExpenses={analytics.totalWorkExpenses}
         totalPersonalPocket={analytics.totalPersonalPocket}
+        totalWorkCustody={analytics.totalWorkCustody}
+        totalHouseBudgetOutflow={analytics.totalHouseBudgetOutflow}
         remainingObligations={analytics.remainingObligations}
         totalCharges={analytics.totalCharges}
         totalPayments={analytics.totalPayments}
@@ -879,6 +1055,11 @@ export default function DashboardPage() {
         transactions={scopedTransactions}
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        activeQuickFilter={activeQuickFilter}
+        onSelectQuickFilter={(key) => {
+          setActiveQuickFilter(key);
+          setPage(1);
+        }}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={resetAllFilters}
         onWipeTransactions={async () => {
@@ -957,6 +1138,23 @@ export default function DashboardPage() {
           setPage(1);
           setFilterEntity((prev) => (prev === id ? 'all' : id));
         }}
+        onQuickEntityEntry={(entity, mode) => {
+          setActiveTab('work');
+          setEditingTxId(null);
+          setTxEntityId(entity.id);
+          setTxType(mode);
+          setTxCategory(
+            entity.type === 'craftsman' ? 'صنايعية وصيانة' : 'أقساط وشركات',
+          );
+          setTxTitle(
+            mode === 'charge'
+              ? `مستحق / طلب لـ ${entity.name}`
+              : `سداد دفعة لـ ${entity.name}`,
+          );
+          setTxAmount('');
+          setTxDate(getTodayIsoDate());
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onChangeTelegramChatId={setTelegramChatId}
         onSaveTelegramChatId={handleSaveTelegramChatId}
         onChangeNewEntityName={setNewEntityName}
@@ -977,7 +1175,11 @@ export default function DashboardPage() {
         filterMember={filterMember}
         filterEntity={filterEntity}
         filterType={filterType}
+        filterPaidFrom={filterPaidFrom}
         filterCategory={filterCategory}
+        minAmount={minAmount}
+        maxAmount={maxAmount}
+        attachmentFilter={attachmentFilter}
         dateFrom={dateFrom}
         dateTo={dateTo}
         page={safePage}
@@ -999,8 +1201,24 @@ export default function DashboardPage() {
           setFilterType(v);
           setPage(1);
         }}
+        onChangePaidFrom={(v) => {
+          setFilterPaidFrom(v);
+          setPage(1);
+        }}
         onChangeCategory={(v) => {
           setFilterCategory(v);
+          setPage(1);
+        }}
+        onChangeMinAmount={(v) => {
+          setMinAmount(v);
+          setPage(1);
+        }}
+        onChangeMaxAmount={(v) => {
+          setMaxAmount(v);
+          setPage(1);
+        }}
+        onChangeAttachmentFilter={(v) => {
+          setAttachmentFilter(v);
           setPage(1);
         }}
         onChangeDateFrom={(v) => {
