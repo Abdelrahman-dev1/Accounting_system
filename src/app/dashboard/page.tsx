@@ -106,6 +106,7 @@ export default function DashboardPage() {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [entities, setEntities] = useState<EntityItem[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+
   const [dbCategories, setDbCategories] = useState<string[]>([]);
   const [extraTypes, setExtraTypes] = useState<string[]>([]);
   const [extraPaidFrom, setExtraPaidFrom] = useState<string[]>([]);
@@ -179,10 +180,14 @@ export default function DashboardPage() {
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [txTitle, setTxTitle] = useState('');
   const [txAmount, setTxAmount] = useState('');
-  const [txType, setTxType] = useState<TransactionType>('expense');
-  const [txCategory, setTxCategory] = useState('أكل وطلبات');
+  // const [txType, setTxType] = useState<TransactionType>('expense');
+  const [txType, setTxType] = useState<TransactionType>('');
+
+  // const [txCategory, setTxCategory] = useState('أكل وطلبات');
+  const [txCategory, setTxCategory] = useState('');
   const [txEntityId, setTxEntityId] = useState('');
-  const [txPaidFrom, setTxPaidFrom] = useState<PaidFromType>('house_budget');
+  const [txPaidFrom, setTxPaidFrom] = useState<PaidFromType>('');
+  // const [txPaidFrom, setTxPaidFrom] = useState<PaidFromType>('house_budget');
   const [txDate, setTxDate] = useState('');
   const [txNotes, setTxNotes] = useState('');
 
@@ -607,7 +612,132 @@ export default function DashboardPage() {
     transactions.forEach((t) => t.category && set.add(t.category));
     return Array.from(set);
   }, [dbCategories, transactions]);
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  const handleRenameCategory = useCallback(
+    async (oldName: string, rawNewName: string) => {
+      const cleanOld = oldName.trim();
+      const cleanNew = rawNewName.trim();
+      if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
 
+      let catQuery = supabase
+        .from('family_categories')
+        .update({ name: cleanNew })
+        .eq('name', cleanOld);
+
+      if (familyId) {
+        catQuery = catQuery.eq('family_id', familyId);
+      }
+
+      const { error: catError } = await catQuery;
+      if (catError) throw catError;
+
+      let txQuery = supabase
+        .from('transactions')
+        .update({ category: cleanNew })
+        .eq('category', cleanOld);
+
+      if (familyId) {
+        txQuery = txQuery.eq('family_id', familyId);
+      }
+
+      const { error: txError } = await txQuery;
+      if (txError) throw txError;
+
+      setDbCategories((prev) => {
+        const mapped = prev.map((item) =>
+          item === cleanOld ? cleanNew : item,
+        );
+        return Array.from(new Set(mapped));
+      });
+
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.category === cleanOld ? { ...tx, category: cleanNew } : tx,
+        ),
+      );
+
+      setStatusMsg(`تم تعديل التصنيف من "${cleanOld}" إلى "${cleanNew}".`);
+    },
+    [familyId, supabase],
+  );
+  // =================
+
+  // =================
+  const handleDeleteCategory = useCallback(
+    async (categoryName: string) => {
+      const cleanName = categoryName.trim();
+      if (!cleanName) return;
+
+      let txQuery = supabase
+        .from('transactions')
+        .update({ category: 'عام' })
+        .eq('category', cleanName);
+
+      if (familyId) {
+        txQuery = txQuery.eq('family_id', familyId);
+      }
+
+      const { error: txError } = await txQuery;
+      if (txError) throw txError;
+
+      let catQuery = supabase
+        .from('family_categories')
+        .delete()
+        .eq('name', cleanName);
+
+      if (familyId) {
+        catQuery = catQuery.eq('family_id', familyId);
+      }
+
+      const { error: catError } = await catQuery;
+      if (catError) throw catError;
+
+      setDbCategories((prev) => prev.filter((item) => item !== cleanName));
+
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.category === cleanName ? { ...tx, category: 'عام' } : tx,
+        ),
+      );
+
+      setStatusMsg(`تم حذف التصنيف "${cleanName}".`);
+    },
+    [familyId, supabase],
+  );
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
   const handleAddCategory = useCallback(
     async (newCat: string) => {
       const clean = newCat.trim();
@@ -624,6 +754,17 @@ export default function DashboardPage() {
     },
     [familyId, supabase],
   );
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
+  // =================
 
   const handleAddOption = useCallback(
     async (field: 'category' | 'paidFrom' | 'type', newValue: string) => {
@@ -963,7 +1104,119 @@ export default function DashboardPage() {
       setSavingTelegram(false);
     }
   }
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
+const handleUpdateEntity = useCallback(
+  async (
+    entityId: string,
+    payload: { name: string; type: string; specialty: string },
+  ) => {
+    const cleanName = payload.name.trim();
+    const cleanType = payload.type.trim() || 'craftsman';
+    const cleanSpecialty = payload.specialty.trim() || null;
+    if (!entityId || !cleanName) return;
 
+    let query = supabase
+      .from('entities')
+      .update({
+        name: cleanName,
+        type: cleanType,
+        specialty: cleanSpecialty,
+      })
+      .eq('id', entityId);
+
+    if (familyId) {
+      query = query.eq('family_id', familyId);
+    }
+
+    const { error } = await query;
+    if (error) throw error;
+
+    setEntities((prev) =>
+      prev.map((item) =>
+        item.id === entityId
+          ? {
+              ...item,
+              name: cleanName,
+              type: cleanType as EntityType,
+              specialty: cleanSpecialty ?? '',
+            }
+          : item,
+      ),
+    );
+
+    if (typeof setStatusMsg === 'function') {
+      setStatusMsg(`تم تحديث بيانات "${cleanName}".`);
+    }
+  },
+  [familyId, supabase],
+);
+
+const handleDeleteEntity = useCallback(
+  async (entityId: string) => {
+    if (!entityId) return;
+
+    // 1. فك ربط الحركات والتذكيرات قبل حذف الطرف لضمان سلامة البيانات
+    let txQuery = supabase
+      .from('transactions')
+      .update({ entity_id: null })
+      .eq('entity_id', entityId);
+
+    if (familyId) {
+      txQuery = txQuery.eq('family_id', familyId);
+    }
+
+    const { error: txError } = await txQuery;
+    if (txError) throw txError;
+
+    let remQuery = supabase
+      .from('reminders')
+      .update({ entity_id: null })
+      .eq('entity_id', entityId);
+
+    if (familyId) {
+      remQuery = remQuery.eq('family_id', familyId);
+    }
+
+    const { error: remError } = await remQuery;
+    if (remError) throw remError;
+
+    // 2. حذف الطرف من جدول entities
+    let entQuery = supabase.from('entities').delete().eq('id', entityId);
+
+    if (familyId) {
+      entQuery = entQuery.eq('family_id', familyId);
+    }
+
+    const { error: entError } = await entQuery;
+    if (entError) throw entError;
+
+    // 3. تحديث الـ state فوراً بدون ريفريش
+    setEntities((prev) => prev.filter((item) => item.id !== entityId));
+    setTransactions((prev) =>
+      prev.map((tx) =>
+        tx.entity_id === entityId ? { ...tx, entity_id: null } : tx,
+      ),
+    );
+
+    if (typeof setStatusMsg === 'function') {
+      setStatusMsg('تم حذف الطرف وفك ارتباط سجلاته بأمان.');
+    }
+  },
+  [familyId, supabase],
+);
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
+// ======================
   const handleAddEntity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!familyId || !newEntityName.trim()) return;
@@ -1113,6 +1366,8 @@ export default function DashboardPage() {
         onChangeReminderEnabled={setReminderEnabled}
         onChangeRemindAt={setRemindAt}
         onCancelEdit={resetTxForm}
+        onRenameCategory={handleRenameCategory}
+        onDeleteCategory={handleDeleteCategory}
         onSubmit={handleSaveTransaction}
       />
 
@@ -1160,6 +1415,9 @@ export default function DashboardPage() {
         onChangeNewEntityName={setNewEntityName}
         onChangeNewEntityType={setNewEntityType}
         onChangeNewEntitySpecialty={setNewEntitySpecialty}
+        
+        onUpdateEntity={handleUpdateEntity}
+        onDeleteEntity={handleDeleteEntity}
         onAddEntity={handleAddEntity}
       />
 

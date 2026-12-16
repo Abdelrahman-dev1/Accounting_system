@@ -215,6 +215,14 @@ function VoiceMicButton({
     </button>
   );
 }
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
 
 function CompactSelect({
   value,
@@ -339,7 +347,16 @@ function CompactSelect({
     </div>
   );
 }
-
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
 export default function TransactionsPage() {
   const supabase = useMemo(() => createClient(), []);
 
@@ -349,7 +366,278 @@ export default function TransactionsPage() {
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [extraTypes, setExtraTypes] = useState<string[]>([]);
   const [extraPaidFrom, setExtraPaidFrom] = useState<string[]>([]);
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  const [entityMode, setEntityMode] = useState<'none' | 'add' | 'edit'>('none');
+  const [entityDraftName, setEntityDraftName] = useState('');
 
+
+const [entityDraftType, setEntityDraftType] = useState<string>('craftsman');
+
+
+
+  const [entityDraftSpecialty, setEntityDraftSpecialty] = useState('');
+  const [savingEntity, setSavingEntity] = useState(false);
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  const [customEntityTypes, setCustomEntityTypes] = useState<
+    Array<{ value: string; label: string }>
+  >([]);
+
+  const availableEntityTypes = useMemo(() => {
+    const base: Array<{ value: string; label: string }> = [
+      { value: 'craftsman', label: 'صنايعي' },
+      { value: 'company', label: 'شركة / ماتريال' },
+    ];
+
+    const seen = new Set(base.map((item) => item.value));
+
+    for (const item of customEntityTypes) {
+      if (item.value && !seen.has(item.value)) {
+        seen.add(item.value);
+        base.push(item);
+      }
+    }
+
+    for (const ent of entities || []) {
+      const rawType = typeof ent?.type === 'string' ? ent.type.trim() : '';
+      if (rawType && !seen.has(rawType)) {
+        seen.add(rawType);
+        base.push({ value: rawType, label: rawType });
+      }
+    }
+
+    if (entityDraftType && !seen.has(entityDraftType)) {
+      base.push({ value: entityDraftType, label: entityDraftType });
+    }
+
+    return base;
+  }, [customEntityTypes, entities, entityDraftType]);
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  const supabaseClient = useMemo(() => createClient(), []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadEntityTypes = async () => {
+      const { data, error } = await supabaseClient
+        .from('family_custom_options')
+        .select('option_value')
+        .in('field_type', ['type', 'entity_kind'])
+        .order('created_at', { ascending: true });
+
+      if (!active || error || !data) return;
+
+      const mapped = data
+        .map((row) => (row.option_value || '').trim())
+        .filter(Boolean)
+        .map((label) => ({ value: label, label }));
+
+      setCustomEntityTypes(mapped);
+    };
+
+    void loadEntityTypes();
+
+    const channel = supabaseClient
+      .channel('tx-entities-custom-types-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'family_custom_options' },
+        () => {
+          void loadEntityTypes();
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'entities' },
+        () => {
+          void loadEntityTypes();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabaseClient.removeChannel(channel);
+    };
+  }, [supabaseClient]);
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  const openAddEntityBox = () => {
+    setEntityMode((prev) => (prev === 'add' ? 'none' : 'add'));
+    setEntityDraftName('');
+    setEntityDraftType('craftsman');
+    setEntityDraftSpecialty('');
+  };
+
+  const openEditEntityBox = () => {
+    if (!entityId) return;
+    const current = entities.find((e) => e.id === entityId);
+    if (!current) return;
+    setEntityMode((prev) => (prev === 'edit' ? 'none' : 'edit'));
+    setEntityDraftName(current.name || '');
+    setEntityDraftType(current.type === 'company' ? 'company' : 'craftsman');
+    setEntityDraftSpecialty(current.specialty || '');
+  };
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+const handleSaveEntityAction = async () => {
+  const cleanName = entityDraftName.trim();
+  const cleanType = (entityDraftType || 'craftsman').trim();
+  if (!cleanName) return;
+
+  setSavingEntity(true);
+  try {
+if (entityMode === 'add') {
+  let resolvedFamilyId =
+    typeof entities?.[0]?.family_id === 'string' ? entities[0].family_id : '';
+
+  if (!resolvedFamilyId) {
+    const { data: rpcFamilyId } = await supabaseClient.rpc('get_my_family_id');
+    if (typeof rpcFamilyId === 'string' && rpcFamilyId.trim()) {
+      resolvedFamilyId = rpcFamilyId.trim();
+    }
+  }
+
+  const payload: Record<string, unknown> = {
+    name: cleanName,
+    type: cleanType,
+    specialty: entityDraftSpecialty.trim() || null,
+    ...(resolvedFamilyId ? { family_id: resolvedFamilyId } : {}),
+  };
+
+  const { data, error } = await supabaseClient
+    .from('entities')
+    .insert(payload)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+
+  setEntities((prev) =>
+    prev.map((item) =>
+      item.id === entityId
+        ? {
+            ...item,
+            ...(data || {}),
+            name: cleanName,
+            type: cleanType,
+            specialty: entityDraftSpecialty.trim(),
+          }
+        : item,
+    ),
+  );
+}
+
+    setEntityMode('none');
+    setEntityDraftName('');
+    setEntityDraftSpecialty('');
+  } finally {
+    setSavingEntity(false);
+  }
+};
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  const handleDeleteSelectedEntity = async () => {
+    if (!entityId) return;
+    const current = entities.find((e) => e.id === entityId);
+    const ok = window.confirm(
+      `حذف الطرف "${current?.name || ''}"؟ سيتم فك ربطه من التذكيرات والحركات قبل الحذف.`,
+    );
+    if (!ok) return;
+
+    setSavingEntity(true);
+    try {
+      const { error: remError } = await supabase
+        .from('reminders')
+        .update({ entity_id: null })
+        .eq('entity_id', entityId);
+      if (remError) throw remError;
+
+      const { error: txError } = await supabase
+        .from('transactions')
+        .update({ entity_id: null })
+        .eq('entity_id', entityId);
+      if (txError) throw txError;
+
+      const { error: entError } = await supabase
+        .from('entities')
+        .delete()
+        .eq('id', entityId);
+      if (entError) throw entError;
+
+      const deletedId = entityId;
+      setEntities((prev) => prev.filter((item) => item.id !== deletedId));
+      setEntityId('');
+      setEntityMode('none');
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
+  // ================
   useEffect(() => {
     const syncFromStorage = () => {
       setExtraTypes(readCustomList(CUSTOM_TYPES_KEY));
@@ -376,8 +664,13 @@ export default function TransactionsPage() {
 
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [type, setType] = useState<TransactionType>('expense');
-  const [category, setCategory] = useState('أكل وطلبات');
+
+  // const [type, setType] = useState<TransactionType>('expense');
+  const [type, setType] = useState<TransactionType>('');
+
+  // const [category, setCategory] = useState('أكل وطلبات');
+  const [category, setCategory] = useState('');
+
   const [newCategoryName, setNewCategoryName] = useState('');
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
@@ -387,8 +680,12 @@ export default function TransactionsPage() {
   const [fieldInput, setFieldInput] = useState('');
   const [busyField, setBusyField] = useState(false);
 
-  const [entityId, setEntityId] = useState('');
-  const [paidFrom, setPaidFrom] = useState<PaidFromType>('house_budget');
+  // const [entityId, setEntityId] = useState('');
+  const [entityId, setEntityId] = useState<string>(' ');
+
+  // const [paidFrom, setPaidFrom] = useState<PaidFromType>('house_budget');
+  const [paidFrom, setPaidFrom] = useState<PaidFromType>('');
+
   const [txDateTime, setTxDateTime] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -816,30 +1113,70 @@ export default function TransactionsPage() {
     setTxDateTime(toLocalDateTimeInput());
     setFeedback('تم تسجيل العملية بنجاح.');
   };
-
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
   const typeOptions: SelectOption[] = useMemo(() => {
     const list: SelectOption[] = [
-      { value: 'expense', label: 'مصروف بيت', subLabel: 'خارج من البيت' },
-      { value: 'income', label: 'دخل / إيداع', subLabel: 'داخل للبيت' },
+      {
+        value: 'expense',
+        label: 'خارج — مصروف بيت',
+        subLabel: 'أكل، فواتير، دروس، طلبات البيت',
+      },
+      {
+        value: 'work_expense',
+        label: 'خارج — مصروف شغل',
+        subLabel: 'خامات، بنزين، صيانة، عدة، تنفيذ',
+      },
+      {
+        value: 'income',
+        label: 'داخل — إيداع / دخل بيت',
+        subLabel: 'مرتب، إيراد بيت، إيداع للبيت',
+      },
+      {
+        value: 'work_income',
+        label: 'داخل — عهدة / دخل شغل',
+        subLabel: 'عهدة شغل، دفعة عميل، تمويل شغل',
+      },
     ];
+
     if (me?.role === 'admin') {
       list.push(
-        { value: 'charge', label: 'تزويد حساب / قسط (+)', subLabel: 'أدمن' },
-        { value: 'payment', label: 'سداد / خصم قسط (-)', subLabel: 'أدمن' },
+        {
+          value: 'charge',
+          label: 'قسط / حساب (+) تزويد (أدمن)',
+          subLabel: 'تسجيل أو زيادة التزام / قسط / طرف',
+        },
+        {
+          value: 'payment',
+          label: 'قسط / حساب (-) سداد (أدمن)',
+          subLabel: 'سداد جزء أو كل التزام / قسط / طرف',
+        },
       );
     }
 
-    const known = new Set(list.map((item) => item.value));
-    [...extraTypes, type].forEach((val) => {
-      const clean = (val || '').trim();
-      if (clean && !known.has(clean)) {
-        known.add(clean);
-        list.push({ value: clean, label: clean, subLabel: 'مخصص' });
-      }
-    });
-
     return list;
-  }, [me?.role, extraTypes, type]);
+  }, [me?.role]);
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
 
   const entityOptions: SelectOption[] = useMemo(
     () => [
@@ -852,6 +1189,13 @@ export default function TransactionsPage() {
     ],
     [entities],
   );
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
+  // =======================
 
   const categoryOptions: SelectOption[] = useMemo(() => {
     const base =
@@ -860,24 +1204,32 @@ export default function TransactionsPage() {
         : [category, ...categories];
     return Array.from(new Set(base)).map((c) => ({ value: c, label: c }));
   }, [categories, category]);
-
-  const paidFromOptions: SelectOption[] = useMemo(() => {
-    const list: SelectOption[] = [
-      { value: 'house_budget', label: 'من ميزانية البيت' },
-      { value: 'personal_pocket', label: 'دفع من الجيب الخاص' },
-    ];
-
-    const known = new Set(list.map((item) => item.value));
-    [...extraPaidFrom, paidFrom].forEach((val) => {
-      const clean = (val || '').trim();
-      if (clean && !known.has(clean)) {
-        known.add(clean);
-        list.push({ value: clean, label: clean, subLabel: 'مخصص' });
-      }
-    });
-
-    return list;
-  }, [extraPaidFrom, paidFrom]);
+  // ===========================
+  // ===========================
+  // ===========================
+  // ===========================
+  // ===========================
+  // ===========================
+  const paidFromOptions: SelectOption[] = useMemo(
+    () => [
+      {
+        value: 'house_budget',
+        label: 'من ميزانية البيت',
+        subLabel: 'حساب البيت الأساسي',
+      },
+      {
+        value: 'personal_pocket',
+        label: 'دفع شخصي / من الجيب',
+        subLabel: 'جيب خاص / تعويض',
+      },
+      {
+        value: 'work_custody',
+        label: 'عهدة الشغل',
+        subLabel: 'مصاريف من عهدة الشغل',
+      },
+    ],
+    [],
+  );
 
   if (loading) {
     return (
@@ -886,7 +1238,16 @@ export default function TransactionsPage() {
       </div>
     );
   }
-
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
+  // =========================
   return (
     <main className='min-h-screen p-2.5 sm:p-5 max-w-3xl mx-auto space-y-4'>
       <section className='card-mid p-3.5 sm:p-5 space-y-3.5'>
@@ -1014,16 +1375,28 @@ export default function TransactionsPage() {
               onChange={(e) => setAmount(e.target.value)}
               className='item-mid px-3 py-2 rounded-xl text-xs sm:text-sm outline-none'
             />
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
 
             {/* نوع العملية + إضافة / تعديل / حذف */}
             <div className='space-y-1'>
+              {/* نوع العملية (ثابت مطابق للداشبورد) */}
               <CompactSelect
                 value={type}
-                onChange={(v) => setType(v as TransactionType)}
+                onChange={(v) => setType(v as TransactionType | '')}
                 options={typeOptions}
+                placeholder='النوع: خارج/داخل/قسط (بيت، شغل)'
                 searchPlaceholder='ابحث في نوع العملية...'
               />
-              <div className='flex items-center justify-end gap-1'>
+              {/* <div className='flex items-center justify-end gap-1'>
                 <button
                   type='button'
                   onClick={() => openAddBox('type')}
@@ -1056,17 +1429,133 @@ export default function TransactionsPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </div> */}
             </div>
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* الطرف الخارجي + إضافة / تعديل / حذف */}
+            <div className='space-y-1.5'>
+              <CompactSelect
+                value={entityId}
+                onChange={setEntityId}
+                options={entityOptions}
+                placeholder='الطرف: صنايعي، مورد، عميل، أو بند عام...'
+                searchPlaceholder='ابحث عن طرف...'
+              />
 
-            {/* الطرف الخارجي */}
-            <CompactSelect
-              value={entityId}
-              onChange={setEntityId}
-              options={entityOptions}
-              placeholder='بدون طرف خارجي'
-              searchPlaceholder='ابحث عن طرف...'
-            />
+              <div className='flex items-center justify-end gap-1'>
+                <button
+                  type='button'
+                  disabled={savingEntity}
+                  onClick={openAddEntityBox}
+                  title='إضافة طرف جديد'
+                  className='px-2 py-1 rounded-lg bg-white/5 hover:bg-emerald-500/15 text-emerald-300 text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50'
+                >
+                  <Plus className='w-3 h-3' />
+                  <span>إضافة</span>
+                </button>
+
+                {entityId && (
+                  <>
+                    <button
+                      type='button'
+                      disabled={savingEntity}
+                      onClick={openEditEntityBox}
+                      title='تعديل الطرف المحدد'
+                      className='p-1 rounded-lg bg-white/5 hover:bg-amber-500/15 text-amber-300 cursor-pointer disabled:opacity-50'
+                    >
+                      <Pencil className='w-3 h-3' />
+                    </button>
+
+                    <button
+                      type='button'
+                      disabled={savingEntity}
+                      onClick={() => void handleDeleteSelectedEntity()}
+                      title='حذف الطرف المحدد'
+                      className='p-1 rounded-lg bg-white/5 hover:bg-rose-500/15 text-rose-300 cursor-pointer disabled:opacity-50'
+                    >
+                      <Trash2 className='w-3 h-3' />
+                    </button>
+                  </>
+                )}
+              </div>
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+
+              {entityMode !== 'none' && (
+                <div className='item-mid p-2 rounded-xl space-y-1.5 text-xs border border-white/10'>
+                  <input
+                    type='text'
+                    value={entityDraftName}
+                    onChange={(e) => setEntityDraftName(e.target.value)}
+                    placeholder='اسم الطرف (صنايعي أو شركة)...'
+                    className='w-full px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/10 text-xs outline-none'
+                  />
+                  <div className='grid grid-cols-2 gap-1.5'>
+                    <select
+                      value={entityDraftType}
+                      onChange={(e) => setEntityDraftType(e.target.value)}
+                      className='px-2 py-1.5 rounded-lg bg-[#0b101d] border border-white/10 text-xs outline-none'
+                    >
+                      {availableEntityTypes.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type='text'
+                      value={entityDraftSpecialty}
+                      onChange={(e) => setEntityDraftSpecialty(e.target.value)}
+                      placeholder='التخصص...'
+                      className='px-2 py-1.5 rounded-lg bg-black/20 border border-white/10 text-xs outline-none'
+                    />
+                  </div>
+                  <div className='flex items-center justify-end gap-1.5'>
+                    <button
+                      type='button'
+                      disabled={savingEntity}
+                      onClick={() => void handleSaveEntityAction()}
+                      className='px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50'
+                    >
+                      {savingEntity ? '...' : 'حفظ'}
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => setEntityMode('none')}
+                      className='px-2.5 py-1 rounded-lg bg-white/10 text-slate-300 text-[11px] cursor-pointer'
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              )}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+              {/* ==================== */}
+            </div>
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
 
             {/* التصنيف + إضافة / تعديل / حذف */}
             <div className='space-y-1'>
@@ -1076,6 +1565,7 @@ export default function TransactionsPage() {
                     value={category}
                     onChange={setCategory}
                     options={categoryOptions}
+                    placeholder='اختر التصنيف...'
                     searchPlaceholder='ابحث في التصنيفات...'
                   />
                 </div>
@@ -1145,16 +1635,33 @@ export default function TransactionsPage() {
                 </div>
               )}
             </div>
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
 
             {/* مصدر الدفع + إضافة / تعديل / حذف */}
+            {/* مصدر الدفع (ثابت مطابق للداشبورد) */}
             <div className='space-y-1'>
               <CompactSelect
                 value={paidFrom}
-                onChange={(v) => setPaidFrom(v as PaidFromType)}
+                onChange={(v) => setPaidFrom(v as PaidFromType | '')}
                 options={paidFromOptions}
+                placeholder='مصدر الدفع: بيت، شخصي، أو عهدة شغل...'
                 searchPlaceholder='ابحث في مصدر الدفع...'
               />
-              <div className='flex items-center justify-end gap-1'>
+              {/* <div className='flex items-center justify-end gap-1'>
                 <button
                   type='button'
                   onClick={() => openAddBox('paidFrom')}
@@ -1191,8 +1698,18 @@ export default function TransactionsPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </div> */}
             </div>
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
 
             {/* التاريخ والوقت (ساعة ودقيقة بدون ثواني) */}
             <div className='item-mid px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2'>
@@ -1206,6 +1723,15 @@ export default function TransactionsPage() {
                 className='w-full bg-transparent text-xs sm:text-sm outline-none text-left'
               />
             </div>
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
+            {/* ==================== */}
 
             {/* صندوق الإضافة أو التعديل السريع */}
             {activeField && actionMode && (

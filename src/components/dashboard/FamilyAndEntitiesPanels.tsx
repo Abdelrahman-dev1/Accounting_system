@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityItem, EntityType, FamilyMember } from '@/lib/types/house';
+import { createClient } from '@/lib/supabase/client';
 import {
   Users,
   Building2,
@@ -12,6 +13,9 @@ import {
   RotateCcw,
   PlusCircle,
   Banknote,
+  Trash2,
+  Pencil,
+  Plus,
 } from 'lucide-react';
 
 interface PickerOption {
@@ -194,6 +198,11 @@ interface FamilyAndEntitiesPanelsProps {
   onChangeNewEntityType: (v: EntityType) => void;
   onChangeNewEntitySpecialty: (v: string) => void;
   onAddEntity: (e: React.FormEvent) => void;
+  onUpdateEntity?: (
+    entityId: string,
+    payload: { name: string; type: string; specialty: string },
+  ) => Promise<void> | void;
+  onDeleteEntity?: (entityId: string) => Promise<void> | void;
 }
 
 const entityKindOptions: PickerOption[] = [
@@ -226,6 +235,8 @@ export default function FamilyAndEntitiesPanels(
     onChangeNewEntityName,
     onChangeNewEntityType,
     onChangeNewEntitySpecialty,
+    onUpdateEntity,
+    onDeleteEntity,
     onAddEntity,
   } = props;
 
@@ -233,7 +244,369 @@ export default function FamilyAndEntitiesPanels(
   const [entitiesOpen, setEntitiesOpen] = useState(true);
   const [savedChatId, setSavedChatId] = useState(telegramChatId.trim());
   const prevSavingRef = useRef(savingTelegram);
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+const supabase = useMemo(() => createClient(), []);
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+const [kindList, setKindList] = useState<
+  Array<{ value: string; label: string }>
+>(() =>
+  entityKindOptions && entityKindOptions.length > 0
+    ? entityKindOptions
+    : [
+        { value: 'craftsman', label: 'صنايعي' },
+        { value: 'company', label: 'شركة / ماتريال' },
+      ],
+);
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
 
+  const getActiveFamilyId = async (): Promise<string> => {
+    try {
+      const { data: rpcFamilyId } = await supabase.rpc('get_my_family_id');
+      if (typeof rpcFamilyId === 'string' && rpcFamilyId.trim().length > 0) {
+        return rpcFamilyId.trim();
+      }
+    } catch {
+      // تجاهل خطأ الـ RPC والاعتماد على البديل
+    }
+
+    if (resolvedFamilyId) return resolvedFamilyId;
+
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData?.user?.id;
+    if (!userId) return '';
+
+    const { data: memberRow } = await supabase
+      .from('family_members')
+      .select('family_id')
+      .eq('user_id', userId)
+      .limit(1)
+      .maybeSingle();
+
+    return memberRow?.family_id || '';
+  };
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  const resolvedFamilyId = useMemo(() => {
+    const fromEntities = entities?.find(
+      (item) =>
+        typeof item?.family_id === 'string' && item.family_id.trim().length > 0,
+    )?.family_id;
+    return fromEntities || '';
+  }, [entities]);
+
+  useEffect(() => {
+    if (!resolvedFamilyId) return;
+    let active = true;
+
+    const loadCustomKinds = async () => {
+      const { data, error } = await supabase
+        .from('family_custom_options')
+        .select('option_value')
+        .eq('family_id', resolvedFamilyId)
+        .eq('field_type', 'entity_kind')
+        .order('created_at', { ascending: true });
+
+      if (!active || error || !data) return;
+
+      const base: Array<{ value: string; label: string }> =
+        entityKindOptions && entityKindOptions.length > 0
+          ? [...entityKindOptions]
+          : [
+              { value: 'craftsman', label: 'صنايعي' },
+              { value: 'company', label: 'شركة / ماتريال' },
+            ];
+
+      const seenValues = new Set(base.map((item) => item.value));
+      const seenLabels = new Set(base.map((item) => item.label));
+
+      data.forEach((row) => {
+        const label = (row.option_value || '').trim();
+        if (!label || seenLabels.has(label)) return;
+        const slug = label
+          .toLowerCase()
+          .replace(/\s+/g, '_')
+          .replace(/[^\u0600-\u06FFa-z0-9_]/gi, '');
+        let value = slug || `custom_${label}`;
+        while (seenValues.has(value)) {
+          value = `${value}_1`;
+        }
+        seenValues.add(value);
+        seenLabels.add(label);
+        base.push({ value, label });
+      });
+
+      setKindList(base);
+    };
+
+    void loadCustomKinds();
+
+    return () => {
+      active = false;
+    };
+    }, [resolvedFamilyId, entityKindOptions, supabase]);
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+  const [newKindLabel, setNewKindLabel] = useState('');
+  const [editingKindValue, setEditingKindValue] = useState<string | null>(null);
+  const [editingKindLabel, setEditingKindLabel] = useState('');
+  const [showKindManager, setShowKindManager] = useState(false);
+
+  // states تعديل وحذف بطاقة الطرف
+  const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
+  const [editEntName, setEditEntName] = useState('');
+  const [editEntType, setEditEntType] = useState<string>('craftsman');
+  const [editEntSpecialty, setEditEntSpecialty] = useState('');
+  const [savingEntityId, setSavingEntityId] = useState<string | null>(null);
+  const [deletingEntityId, setDeletingEntityId] = useState<string | null>(null);
+
+  const getKindLabel = (typeVal: string) => {
+    const found = kindList.find((k) => k.value === typeVal);
+    if (found) return found.label;
+    if (typeVal === 'craftsman') return 'صنايعي';
+    if (typeVal === 'company') return 'شركة / ماتريال';
+    return typeVal || 'غير محدد';
+  };
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+const handleAddKind = async () => {
+  const cleanLabel = newKindLabel.trim();
+  if (!cleanLabel) return;
+
+  const slugValue = cleanLabel
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^\u0600-\u06FFa-z0-9_]/gi, '');
+  const finalValue = slugValue || `kind_${Date.now()}`;
+
+  if (kindList.some((k) => k.value === finalValue || k.label === cleanLabel)) {
+    setNewKindLabel('');
+    return;
+  }
+
+  const targetFamilyId = await getActiveFamilyId();
+  if (!targetFamilyId) {
+    console.error('Missing active family_id for adding kind');
+    return;
+  }
+
+  const { error } = await supabase.from('family_custom_options').upsert(
+    {
+      family_id: targetFamilyId,
+      field_type: 'entity_kind',
+      option_value: cleanLabel,
+    },
+    { onConflict: 'family_id,field_type,option_value' },
+  );
+
+  if (error) {
+    console.error('Failed to add kind:', error);
+    return;
+  }
+
+  setKindList((prev) => [...prev, { value: finalValue, label: cleanLabel }]);
+  onChangeNewEntityType(finalValue as EntityType);
+  setNewKindLabel('');
+};
+
+const handleSaveKindEdit = async (targetValue: string) => {
+  const cleanLabel = editingKindLabel.trim();
+  if (!cleanLabel) return;
+
+  const currentItem = kindList.find((k) => k.value === targetValue);
+  const oldLabel = currentItem?.label;
+  const targetFamilyId = await getActiveFamilyId();
+
+  if (!targetFamilyId) {
+    console.error('Missing active family_id for editing kind');
+    return;
+  }
+
+  if (oldLabel && oldLabel !== cleanLabel) {
+    const { error: deleteError } = await supabase
+      .from('family_custom_options')
+      .delete()
+      .eq('family_id', targetFamilyId)
+      .eq('field_type', 'entity_kind')
+      .eq('option_value', oldLabel);
+
+    if (deleteError) {
+      console.error('Failed to remove old kind label:', deleteError);
+      return;
+    }
+  }
+
+  const { error } = await supabase.from('family_custom_options').upsert(
+    {
+      family_id: targetFamilyId,
+      field_type: 'entity_kind',
+      option_value: cleanLabel,
+    },
+    { onConflict: 'family_id,field_type,option_value' },
+  );
+
+  if (error) {
+    console.error('Failed to save kind edit:', error);
+    return;
+  }
+
+  setKindList((prev) =>
+    prev.map((k) =>
+      k.value === targetValue ? { ...k, label: cleanLabel } : k,
+    ),
+  );
+  setEditingKindValue(null);
+  setEditingKindLabel('');
+};
+
+const handleDeleteKind = async (targetValue: string) => {
+  if (kindList.length <= 1) return;
+
+  const targetItem = kindList.find((k) => k.value === targetValue);
+  const remaining = kindList.filter((k) => k.value !== targetValue);
+  const targetFamilyId = await getActiveFamilyId();
+
+  if (targetFamilyId && targetItem?.label) {
+    const { error } = await supabase
+      .from('family_custom_options')
+      .delete()
+      .eq('family_id', targetFamilyId)
+      .eq('field_type', 'entity_kind')
+      .eq('option_value', targetItem.label);
+
+    if (error) {
+      console.error('Failed to delete kind:', error);
+      return;
+    }
+  }
+
+  setKindList(remaining);
+  if (newEntityType === targetValue && remaining[0]) {
+    onChangeNewEntityType(remaining[0].value as EntityType);
+  }
+  if (editingKindValue === targetValue) {
+    setEditingKindValue(null);
+  }
+};
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+  // ==========================
+
+  const startEditEntity = (ent: EntityItem) => {
+    setEditingEntityId(ent.id);
+    setEditEntName(ent.name);
+    setEditEntType(ent.type || 'craftsman');
+    setEditEntSpecialty(ent.specialty || '');
+  };
+
+  const handleSaveEntityEdit = async (entId: string) => {
+    if (!editEntName.trim()) return;
+    setSavingEntityId(entId);
+    try {
+      if (onUpdateEntity) {
+        await onUpdateEntity(entId, {
+          name: editEntName,
+          type: editEntType,
+          specialty: editEntSpecialty,
+        });
+      }
+      setEditingEntityId(null);
+    } finally {
+      setSavingEntityId(null);
+    }
+  };
+
+  const handleConfirmDeleteEntity = async (ent: EntityItem) => {
+    const ok = window.confirm(
+      `هل أنت متأكد من حذف "${ent.name}"؟ سيتم فك ارتباط حركاته وتذكيراته بأمان دون حذفها.`,
+    );
+    if (!ok) return;
+
+    setDeletingEntityId(ent.id);
+    try {
+      if (onDeleteEntity) {
+        await onDeleteEntity(ent.id);
+      }
+      if (filterEntity === ent.id) {
+        onToggleFilterEntity(ent.id);
+      }
+      if (editingEntityId === ent.id) {
+        setEditingEntityId(null);
+      }
+    } finally {
+      setDeletingEntityId(null);
+    }
+  };
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
   useEffect(() => {
     if (!savedChatId && telegramChatId.trim()) {
       const timer = setTimeout(() => {
@@ -253,6 +626,22 @@ export default function FamilyAndEntitiesPanels(
     }
     prevSavingRef.current = savingTelegram;
   }, [savingTelegram, telegramChatId]);
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
+  // ===================
 
   const trimmedCurrentId = telegramChatId.trim();
   const isAlreadySaved =
@@ -402,34 +791,45 @@ export default function FamilyAndEntitiesPanels(
           </div>
         )}
       </div>
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
 
       {/* بروفايل الصنايعية والشركات والماتريال */}
       <div className='card-mid p-3 sm:p-4 space-y-3'>
-        <button
-          type='button'
-          onClick={() => setEntitiesOpen((prev) => !prev)}
-          aria-expanded={entitiesOpen}
-          className='w-full flex items-center justify-between gap-2 text-right cursor-pointer group'
-        >
-          <div className='flex items-center gap-1.5 min-w-0'>
-            <Building2 className='w-4 h-4 text-emerald-300 shrink-0' />
-            <h2 className='text-xs sm:text-sm font-bold text-emerald-300 truncate'>
-              بروفايل الصنايعية وشركات الماتريال
-            </h2>
-            <span className='text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/20 shrink-0'>
-              {entities.length}
-            </span>
-          </div>
+        <div className='flex items-center justify-between gap-2'>
+          <button
+            type='button'
+            onClick={() => setEntitiesOpen((prev) => !prev)}
+            aria-expanded={entitiesOpen}
+            className='flex-1 min-w-0 flex items-center justify-between gap-2 text-right cursor-pointer group'
+          >
+            <div className='flex items-center gap-1.5 min-w-0'>
+              <Building2 className='w-4 h-4 text-emerald-300 shrink-0' />
+              <h2 className='text-xs sm:text-sm font-bold text-emerald-300 truncate'>
+                بروفايل الصنايعية وشركات الماتريال
+              </h2>
+              <span className='text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/20 shrink-0'>
+                {entities.length}
+              </span>
+            </div>
 
-          <span className='inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] group-hover:text-white transition shrink-0'>
-            <span>{entitiesOpen ? 'إخفاء' : 'فتح'}</span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform duration-200 ${
-                entitiesOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </span>
-        </button>
+            <span className='inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] group-hover:text-white transition shrink-0'>
+              <span>{entitiesOpen ? 'إخفاء' : 'فتح'}</span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  entitiesOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </span>
+          </button>
+        </div>
 
         {entitiesOpen && (
           <div className='space-y-3 pt-0.5'>
@@ -444,6 +844,7 @@ export default function FamilyAndEntitiesPanels(
                   const paid = perEntityPayment[ent.id] || 0;
                   const rem = charged - paid;
                   const isFiltered = filterEntity === ent.id;
+                  const isEditing = editingEntityId === ent.id;
 
                   return (
                     <div
@@ -454,85 +855,155 @@ export default function FamilyAndEntitiesPanels(
                           : ''
                       }`}
                     >
-                      <div className='flex items-start justify-between gap-2'>
-                        <div className='min-w-0 space-y-0.5'>
-                          <div className='flex items-center gap-1.5 flex-wrap'>
-                            <span className='font-bold truncate'>
-                              {ent.name}
-                            </span>
-                            <span className='px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-200 text-[10px] shrink-0'>
-                              {ent.type === 'craftsman'
-                                ? 'صنايعي'
-                                : 'شركة / ماتريال'}
-                            </span>
+                      {isEditing ? (
+                        <div className='space-y-2'>
+                          <div className='grid grid-cols-1 sm:grid-cols-3 gap-1.5'>
+                            <input
+                              type='text'
+                              value={editEntName}
+                              onChange={(e) => setEditEntName(e.target.value)}
+                              placeholder='الاسم'
+                              className='px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/10 text-xs outline-none'
+                            />
+                            <MobilePickerModal
+                              title='اختر نوع الطرف'
+                              value={editEntType}
+                              onChange={(v) => setEditEntType(v)}
+                              options={kindList}
+                              searchPlaceholder='ابحث في النوع...'
+                            />
+                            <input
+                              type='text'
+                              value={editEntSpecialty}
+                              onChange={(e) =>
+                                setEditEntSpecialty(e.target.value)
+                              }
+                              placeholder='التخصص'
+                              className='px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/10 text-xs outline-none'
+                            />
                           </div>
-                          {ent.specialty && (
-                            <p className='text-[11px] text-[var(--text-muted)] truncate'>
-                              {ent.specialty}
-                            </p>
-                          )}
+                          <div className='flex items-center justify-end gap-1.5'>
+                            <button
+                              type='button'
+                              disabled={savingEntityId === ent.id}
+                              onClick={() => handleSaveEntityEdit(ent.id)}
+                              className='px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer'
+                            >
+                              {savingEntityId === ent.id
+                                ? 'جاري الحفظ...'
+                                : 'حفظ التعديل'}
+                            </button>
+                            <button
+                              type='button'
+                              onClick={() => setEditingEntityId(null)}
+                              className='px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 text-[11px] cursor-pointer'
+                            >
+                              إلغاء
+                            </button>
+                          </div>
                         </div>
+                      ) : (
+                        <>
+                          <div className='flex items-start justify-between gap-2'>
+                            <div className='min-w-0 space-y-0.5'>
+                              <div className='flex items-center gap-1.5 flex-wrap'>
+                                <span className='font-bold truncate'>
+                                  {ent.name}
+                                </span>
+                                <span className='px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-200 text-[10px] shrink-0'>
+                                  {getKindLabel(ent.type)}
+                                </span>
+                              </div>
+                              {ent.specialty && (
+                                <p className='text-[11px] text-[var(--text-muted)] truncate'>
+                                  {ent.specialty}
+                                </p>
+                              )}
+                            </div>
 
-                        <div className='text-left shrink-0'>
-                          <p
-                            className={`font-bold text-[11px] sm:text-xs ${
-                              rem > 0
-                                ? 'text-rose-300'
-                                : rem < 0
-                                  ? 'text-amber-300'
-                                  : 'text-emerald-300'
-                            }`}
-                          >
-                            {rem > 0
-                              ? `عليه / مستحق: ${formatMoney(rem)}`
-                              : rem < 0
-                                ? `رصيد زيادة: ${formatMoney(Math.abs(rem))}`
-                                : `خالص: ${formatMoney(0)}`}
-                          </p>
-                        </div>
-                      </div>
+                            <div className='flex items-center gap-1.5 shrink-0'>
+                              <div className='text-left'>
+                                <p
+                                  className={`font-bold text-[11px] sm:text-xs ${
+                                    rem > 0
+                                      ? 'text-rose-300'
+                                      : rem < 0
+                                        ? 'text-amber-300'
+                                        : 'text-emerald-300'
+                                  }`}
+                                >
+                                  {rem > 0
+                                    ? `عليه / مستحق: ${formatMoney(rem)}`
+                                    : rem < 0
+                                      ? `رصيد زيادة: ${formatMoney(Math.abs(rem))}`
+                                      : `خالص: ${formatMoney(0)}`}
+                                </p>
+                              </div>
 
-                      <div className='flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/5 text-[10px] text-[var(--text-muted)]'>
-                        <div className='flex items-center gap-2.5 flex-wrap'>
-                          <span>مستحق/طلبات: {formatMoney(charged)}</span>
-                          <span>مسدد: {formatMoney(paid)}</span>
-                        </div>
-
-                        <div className='flex items-center gap-1.5'>
-                          {onQuickEntityEntry && (
-                            <>
                               <button
                                 type='button'
-                                onClick={() =>
-                                  onQuickEntityEntry(ent, 'charge')
-                                }
-                                className='px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                                onClick={() => startEditEntity(ent)}
+                                title='تعديل الطرف'
+                                className='p-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 cursor-pointer'
                               >
-                                <PlusCircle className='w-3 h-3' />
-                                <span>إضافة/تعديل</span>
+                                <Pencil className='w-3.5 h-3.5' />
                               </button>
+
                               <button
                                 type='button'
-                                onClick={() =>
-                                  onQuickEntityEntry(ent, 'payment')
-                                }
-                                className='px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                                disabled={deletingEntityId === ent.id}
+                                onClick={() => handleConfirmDeleteEntity(ent)}
+                                title='حذف الطرف'
+                                className='p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 disabled:opacity-50 cursor-pointer'
                               >
-                                <Banknote className='w-3 h-3' />
-                                <span>سداد</span>
+                                <Trash2 className='w-3.5 h-3.5' />
                               </button>
-                            </>
-                          )}
+                            </div>
+                          </div>
 
-                          <button
-                            type='button'
-                            onClick={() => onToggleFilterEntity(ent.id)}
-                            className='px-2 py-0.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 font-semibold cursor-pointer'
-                          >
-                            {isFiltered ? 'الكل' : 'حركاته'}
-                          </button>
-                        </div>
-                      </div>
+                          <div className='flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/5 text-[10px] text-[var(--text-muted)]'>
+                            <div className='flex items-center gap-2.5 flex-wrap'>
+                              <span>مستحق/طلبات: {formatMoney(charged)}</span>
+                              <span>مسدد: {formatMoney(paid)}</span>
+                            </div>
+
+                            <div className='flex items-center gap-1.5'>
+                              {onQuickEntityEntry && (
+                                <>
+                                  <button
+                                    type='button'
+                                    onClick={() =>
+                                      onQuickEntityEntry(ent, 'charge')
+                                    }
+                                    className='px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                                  >
+                                    <PlusCircle className='w-3 h-3' />
+                                    <span>إضافة/تعديل</span>
+                                  </button>
+                                  <button
+                                    type='button'
+                                    onClick={() =>
+                                      onQuickEntityEntry(ent, 'payment')
+                                    }
+                                    className='px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold inline-flex items-center gap-1 cursor-pointer'
+                                  >
+                                    <Banknote className='w-3 h-3' />
+                                    <span>سداد</span>
+                                  </button>
+                                </>
+                              )}
+
+                              <button
+                                type='button'
+                                onClick={() => onToggleFilterEntity(ent.id)}
+                                className='px-2 py-0.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 font-semibold cursor-pointer'
+                              >
+                                {isFiltered ? 'الكل' : 'حركاته'}
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   );
                 })
@@ -564,13 +1035,25 @@ export default function FamilyAndEntitiesPanels(
                 )}
               </div>
 
-              <MobilePickerModal
-                title='اختر نوع الطرف'
-                value={newEntityType}
-                onChange={(v) => onChangeNewEntityType(v as EntityType)}
-                options={entityKindOptions}
-                searchPlaceholder='ابحث في النوع...'
-              />
+              <div className='flex items-center gap-1 min-w-0'>
+                <div className='flex-1 min-w-0'>
+                  <MobilePickerModal
+                    title='اختر نوع الطرف'
+                    value={newEntityType}
+                    onChange={(v) => onChangeNewEntityType(v as EntityType)}
+                    options={kindList}
+                    searchPlaceholder='ابحث في النوع...'
+                  />
+                </div>
+                <button
+                  type='button'
+                  onClick={() => setShowKindManager((p) => !p)}
+                  title='إدارة أنواع الأطراف (إضافة / تعديل / حذف)'
+                  className='px-2 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sky-300 text-[11px] font-semibold shrink-0 cursor-pointer'
+                >
+                  الأنواع
+                </button>
+              </div>
 
               <div className='flex items-center gap-1.5 sm:col-span-2 lg:col-span-1 min-w-0'>
                 <div className='item-mid px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 flex-1 min-w-0 focus-within:border-emerald-400/60'>
@@ -601,9 +1084,139 @@ export default function FamilyAndEntitiesPanels(
                 </button>
               </div>
             </form>
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+
+            {showKindManager && (
+              <div className='item-mid p-2.5 rounded-xl space-y-2 text-xs border border-white/10'>
+                <div className='flex items-center justify-between'>
+                  <span className='font-semibold text-sky-300'>
+                    إدارة أنواع الأطراف (إضافة / تعديل / حذف)
+                  </span>
+                  <button
+                    type='button'
+                    onClick={() => setShowKindManager(false)}
+                    className='text-[11px] text-[var(--text-muted)] hover:text-white cursor-pointer'
+                  >
+                    إغلاق
+                  </button>
+                </div>
+
+                <div className='flex items-center gap-1.5'>
+                  <input
+                    type='text'
+                    value={newKindLabel}
+                    onChange={(e) => setNewKindLabel(e.target.value)}
+                    placeholder='اسم نوع جديد (مثال: مقاول، مكتب هندسي)...'
+                    className='flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/10 text-xs outline-none'
+                  />
+                  <button
+                    type='button'
+                    onClick={handleAddKind}
+                    className='px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0'
+                  >
+                    <Plus className='w-3.5 h-3.5' />
+                    <span>إضافة</span>
+                  </button>
+                </div>
+
+                <div className='space-y-1.5 max-h-40 overflow-y-auto'>
+                  {kindList.map((k) => {
+                    const isEditingThis = editingKindValue === k.value;
+                    return (
+                      <div
+                        key={k.value}
+                        className='flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-black/15'
+                      >
+                        {isEditingThis ? (
+                          <input
+                            type='text'
+                            value={editingKindLabel}
+                            onChange={(e) =>
+                              setEditingKindLabel(e.target.value)
+                            }
+                            className='flex-1 min-w-0 px-2 py-1 rounded bg-black/30 border border-sky-400/40 text-xs outline-none'
+                          />
+                        ) : (
+                          <span className='truncate font-medium'>
+                            {k.label}
+                          </span>
+                        )}
+
+                        <div className='flex items-center gap-1 shrink-0'>
+                          {isEditingThis ? (
+                            <button
+                              type='button'
+                              onClick={() => handleSaveKindEdit(k.value)}
+                              title='حفظ التعديل'
+                              className='p-1 rounded bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 cursor-pointer'
+                            >
+                              <Check className='w-3.5 h-3.5' />
+                            </button>
+                          ) : (
+                            <button
+                              type='button'
+                              onClick={() => {
+                                setEditingKindValue(k.value);
+                                setEditingKindLabel(k.label);
+                              }}
+                              title='تعديل النوع'
+                              className='p-1 rounded bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 cursor-pointer'
+                            >
+                              <Pencil className='w-3.5 h-3.5' />
+                            </button>
+                          )}
+
+                          <button
+                            type='button'
+                            disabled={kindList.length <= 1}
+                            onClick={() => handleDeleteKind(k.value)}
+                            title='حذف النوع'
+                            className='p-1 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 disabled:opacity-35 cursor-pointer'
+                          >
+                            <Trash2 className='w-3.5 h-3.5' />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
+            {/* ============= */}
           </div>
         )}
       </div>
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
+      {/* ================== */}
     </section>
   );
 }

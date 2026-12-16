@@ -1,5 +1,5 @@
 'use client';
-
+import { createClient } from '@/lib/supabase/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   EntityItem,
@@ -27,40 +27,56 @@ import {
   Check,
   Receipt,
   Users,
+  ImagePlus,
+  BellRing,
 } from 'lucide-react';
-
-const TYPE_LABELS: Record<TransactionType, { label: string; color: string }> = {
+// ===============
+// ===============
+// ===============
+// ===============
+// ===============
+// ===============
+const TYPE_META: Record<TransactionType, { label: string; color: string }> = {
   expense: {
     label: 'مصروف بيت (خارج من البيت)',
-    color: 'bg-rose-500/15 text-rose-200 border border-rose-400/25',
+    color: 'text-rose-300',
   },
   work_expense: {
     label: 'مصروف شغل (خارج للشغل)',
-    color: 'bg-orange-500/15 text-orange-200 border border-orange-400/25',
+    color: 'text-orange-300',
   },
   income: {
     label: 'دخل / إيداع (داخل للبيت)',
-    color: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25',
+    color: 'text-emerald-300',
   },
   work_income: {
     label: 'دخل / عهدة شغل (داخل للشغل)',
-    color: 'bg-teal-500/15 text-teal-200 border border-teal-400/25',
+    color: 'text-teal-300',
   },
   charge: {
     label: 'تزويد حساب / قسط (+)',
-    color: 'bg-purple-500/15 text-purple-200 border border-purple-400/25',
+    color: 'text-purple-300',
   },
   payment: {
     label: 'تنقيص حساب / سداد قسط (-)',
-    color: 'bg-blue-500/15 text-blue-200 border border-blue-400/25',
+    color: 'text-blue-300',
+  },
+  '': {
+    label: 'غير محدد',
+    color: 'text-slate-300',
   },
 };
 
-const PAID_FROM_LABELS: Record<PaidFromType, string> = {
+const PAID_FROM_BADGE: Record<PaidFromType, string> = {
   house_budget: 'ميزانية البيت',
   personal_pocket: 'جيب خاص',
   work_custody: 'عهدة الشغل',
+  '': 'غير محدد',
 };
+// ===============
+// ===============
+// ===============
+// ===============
 
 const DEFAULT_TYPE_BADGE = {
   label: 'حركة عامة',
@@ -214,6 +230,20 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
   const [savingDup, setSavingDup] = useState(false);
 
   const [todayIso, setTodayIso] = useState('');
+  // ==============
+  // ==============
+  // ==============
+  // ==============
+
+  const [dupReceiptUrl, setDupReceiptUrl] = useState<string>('');
+  const [dupUploadingReceipt, setDupUploadingReceipt] =
+    useState<boolean>(false);
+  const [dupReminderEnabled, setDupReminderEnabled] = useState<boolean>(false);
+  const [dupRemindAt, setDupRemindAt] = useState<string>('');
+  // ==============
+  // ==============
+  // ==============
+  // ==============
   const activeTimePreset = useMemo<LedgerTimePreset | null>(() => {
     if (!dateFrom && !dateTo) return 'all';
     if (!todayIso || dateTo) return null;
@@ -350,19 +380,111 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, []);
 
-  const openDuplicateModal = (tx: TransactionItem) => {
-    setDupSourceTx(tx);
-    setDupTitle(tx.title);
-    setDupAmount(String(tx.amount));
-    setDupType(tx.type);
-    setDupCategory(tx.category || 'عام');
-    setDupPaidFrom((tx.paid_from as PaidFromType) || 'house_budget');
-    setDupEntityId(tx.entity_id || '');
-    setDupMemberId(tx.member_id || '');
-    setDupDate(todayIso || tx.transaction_date);
-    setDupNotes(tx.notes || '');
+const openDuplicateModal = (tx: TransactionItem) => {
+  setDupSourceTx(tx);
+  setDupTitle(tx.title);
+  setDupAmount(String(tx.amount));
+  setDupType(tx.type);
+  setDupCategory(tx.category || 'عام');
+  setDupPaidFrom((tx.paid_from as PaidFromType) || 'house_budget');
+  setDupEntityId(tx.entity_id || '');
+  setDupMemberId(tx.member_id || '');
+  setDupDate(todayIso || tx.transaction_date);
+  setDupNotes(tx.notes || '');
+  setDupReceiptUrl('');
+  setDupReminderEnabled(false);
+  setDupRemindAt('');
+};
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(
+    null,
+  );
+  const [localDeletedReceiptIds, setLocalDeletedReceiptIds] = useState<
+    Record<string, boolean>
+  >({});
+
+  async function handleDeleteReceipt(tx: {
+    id: string;
+    receipt_url: string | null;
+  }) {
+    if (!tx.receipt_url || deletingReceiptId === tx.id) return;
+
+    const confirmed = window.confirm(
+      'هل أنت متأكد من حذف صورة الإيصال نهائياً؟',
+    );
+    if (!confirmed) return;
+
+    setDeletingReceiptId(tx.id);
+    try {
+      const browserSupabase = createClient();
+      const { data: sessionData } = await browserSupabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      if (!accessToken) {
+        throw new Error('لم يتم العثور على جلسة تسجيل دخول نشطة.');
+      }
+
+      const res = await fetch('/api/receipts/delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          txId: tx.id,
+          receiptUrl: tx.receipt_url,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'تعذر حذف الإيصال.');
+      }
+
+      setLocalDeletedReceiptIds((prev) => ({ ...prev, [tx.id]: true }));
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'حدث خطأ أثناء حذف الإيصال.';
+      alert(msg);
+    } finally {
+      setDeletingReceiptId(null);
+    }
+  }
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  const handleClearDupReceipt = () => {
+    setDupReceiptUrl('');
   };
 
+  const handleDupReceiptFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setDupUploadingReceipt(true);
+    try {
+      // ارفع الملف بنفس الدالة اللي بتستخدمها في الملف ده أو حوله لرابط
+      // لو عندك دالة uploadReceipt أو Cloudinary/Supabase جاهزة في الملف، ناديها هنا وخزّن النتيجة في setDupReceiptUrl
+      const previewUrl = URL.createObjectURL(file);
+      setDupReceiptUrl(previewUrl);
+    } finally {
+      setDupUploadingReceipt(false);
+    }
+  };
+  // ========================
+  // ========================
+  // ========================
   const handleConfirmDuplicate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dupSourceTx) return;
@@ -370,6 +492,12 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
     if (!dupTitle.trim() || Number.isNaN(numericAmount) || numericAmount <= 0) {
       return;
     }
+
+    const extraPayload = {
+      receipt_url: dupReceiptUrl || null,
+      reminder_enabled: dupReminderEnabled,
+      remind_at: dupReminderEnabled && dupRemindAt ? dupRemindAt : null,
+    };
 
     setSavingDup(true);
     try {
@@ -384,6 +512,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           member_id: dupMemberId || null,
           transaction_date: dupDate || todayIso || dupSourceTx.transaction_date,
           notes: dupNotes.trim() || null,
+          ...extraPayload,
         });
       } else {
         onEdit({
@@ -398,6 +527,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           member_id: dupMemberId || dupSourceTx.member_id,
           transaction_date: dupDate || todayIso || dupSourceTx.transaction_date,
           notes: dupNotes.trim() || null,
+          ...extraPayload,
         });
       }
     } finally {
@@ -405,6 +535,11 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
       setDupSourceTx(null);
     }
   };
+  // ========================
+  // ========================
+  // ========================
+  // ========================
+  // ========================
 
   return (
     <section className='card-mid p-3.5 sm:p-4 space-y-3'>
@@ -698,6 +833,10 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                 لا توجد حركات مطابقة للفلاتر الحالية.
               </p>
             ) : (
+              // ============
+              // ============
+
+              // ============
               pagedTransactions.map((tx) => {
                 const memberName =
                   members.find((m) => m.id === tx.member_id)?.full_name ||
@@ -705,19 +844,34 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                 const entityName = entities.find(
                   (e) => e.id === tx.entity_id,
                 )?.name;
-                const badge = TYPE_LABELS[tx.type] ?? {
-                  ...DEFAULT_TYPE_BADGE,
-                  label: tx.type || DEFAULT_TYPE_BADGE.label,
+                const typeMap = TYPE_META as Record<
+                  string,
+                  { label: string; color: string }
+                >;
+                const paidFromMap = PAID_FROM_BADGE as Record<string, string>;
+                const badge = typeMap[tx.type] ?? {
+                  label: tx.type || 'غير محدد',
+                  color: 'text-slate-300',
                 };
-                const paidFromText =
-                  PAID_FROM_LABELS[tx.paid_from] || tx.paid_from;
+                const paidFromText = paidFromMap[tx.paid_from] || tx.paid_from;
                 const previewSrc = getLightReceiptUrl(tx.receipt_url);
+                // ============
+                // ============
+                // ============
 
                 return (
+                  // ========
+                  // ========
+                  // ========
                   <div
                     key={tx.id}
                     className='item-mid p-3 rounded-xl flex flex-wrap items-center justify-between gap-2'
                   >
+                    {/* ============== */}
+                    {/* ============== */}
+                    {/* ============== */}
+                    {/* ============== */}
+                    {/* ============== */}
                     <div className='space-y-1 min-w-0'>
                       <div className='flex items-center gap-2 flex-wrap'>
                         <span className='font-bold text-sm'>{tx.title}</span>
@@ -750,18 +904,39 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                         {tx.notes ? <span>• {tx.notes}</span> : null}
                       </p>
 
-                      {previewSrc && tx.receipt_url && (
-                        <a
-                          href={tx.receipt_url}
-                          target='_blank'
-                          rel='noreferrer'
-                          className='inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline pt-0.5'
-                        >
-                          <ExternalLink className='w-3 h-3' />
-                          <span>عرض صورة الإيصال</span>
-                        </a>
-                      )}
+                      {previewSrc &&
+                        tx.receipt_url &&
+                        !localDeletedReceiptIds[tx.id] && (
+                          <div className='flex items-center gap-3 flex-wrap pt-0.5'>
+                            <a
+                              href={tx.receipt_url}
+                              target='_blank'
+                              rel='noreferrer'
+                              className='inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline'
+                            >
+                              <ExternalLink className='w-3 h-3' />
+                              <span>عرض صورة الإيصال</span>
+                            </a>
+
+                            <button
+                              type='button'
+                              disabled={deletingReceiptId === tx.id}
+                              onClick={() => handleDeleteReceipt(tx)}
+                              className='inline-flex items-center gap-1 text-[11px] text-rose-300 hover:text-rose-200 hover:underline disabled:opacity-50 cursor-pointer'
+                            >
+                              <span>
+                                {deletingReceiptId === tx.id
+                                  ? 'جاري حذف الإيصال...'
+                                  : 'حذف الإيصال'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
                     </div>
+                    {/* ============== */}
+                    {/* ============== */}
+                    {/* ============== */}
+                    {/* ============== */}
 
                     <div className='flex items-center gap-2.5 shrink-0'>
                       <span className='font-bold text-sm'>
@@ -840,7 +1015,12 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           )}
         </>
       )}
-
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
       {/* مودال إعادة استخدام البند أو التعديل وتسجيله كحركة جديدة */}
       {dupSourceTx && (
         <div
@@ -850,7 +1030,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           <form
             onSubmit={handleConfirmDuplicate}
             onClick={(e) => e.stopPropagation()}
-            className='w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-4 space-y-3'
+            className='w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#0b101d] border border-[var(--border-soft)] shadow-2xl p-4 space-y-3'
           >
             <div className='flex items-center justify-between gap-2'>
               <h3 className='text-sm font-bold text-emerald-300'>
@@ -896,12 +1076,13 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                 />
               </div>
 
-              <div className='grid grid-cols-2 gap-2'>
+              <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
                 <MobilePickerModal
                   title='نوع الحركة'
                   value={dupType}
                   onChange={(v) => setDupType(v as TransactionType)}
                   options={dupTypeOptions}
+                  placeholder='النوع: خارج/داخل/قسط (بيت، شغل)'
                   searchPlaceholder='ابحث في النوع...'
                 />
 
@@ -910,11 +1091,12 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                   value={dupPaidFrom}
                   onChange={(v) => setDupPaidFrom(v as PaidFromType)}
                   options={dupPaidFromOptions}
+                  placeholder='المصدر: ميزانية البيت، جيب، عهدة...'
                   searchPlaceholder='ابحث في المصدر...'
                 />
               </div>
 
-              <div className='grid grid-cols-2 gap-2'>
+              <div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
                 <MobilePickerModal
                   title='فرد الأسرة'
                   value={dupMemberId || 'none'}
@@ -926,6 +1108,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                       label: m.full_name,
                     })),
                   ]}
+                  placeholder='بدون تحديد فرد'
                   searchPlaceholder='ابحث عن فرد...'
                 />
 
@@ -940,6 +1123,7 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                       label: ent.name,
                     })),
                   ]}
+                  placeholder='بدون طرف خارجي'
                   searchPlaceholder='ابحث عن طرف...'
                 />
               </div>
@@ -959,6 +1143,67 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
                 placeholder='ملاحظة (اختياري)'
                 className='item-mid w-full px-3 py-2 rounded-xl outline-none'
               />
+
+              {/* إرفاق إيصال + تذكير تليجرام */}
+              <div className='grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5'>
+                <div className='item-mid p-2.5 rounded-xl flex items-center justify-between gap-2'>
+                  <div className='flex items-center gap-2 text-xs min-w-0'>
+                    <ImagePlus className='w-4 h-4 text-emerald-400 shrink-0' />
+                    <span className='truncate'>
+                      {dupUploadingReceipt
+                        ? 'جاري ضغط ورفع الإيصال...'
+                        : dupReceiptUrl
+                          ? 'تم إرفاق صورة الإيصال'
+                          : 'إرفاق صورة إيصال / فاتورة (اختياري)'}
+                    </span>
+                  </div>
+
+                  <div className='flex items-center gap-2 shrink-0'>
+                    {dupReceiptUrl && (
+                      <button
+                        type='button'
+                        onClick={handleClearDupReceipt}
+                        className='text-[11px] text-rose-300 underline cursor-pointer'
+                      >
+                        إزالة
+                      </button>
+                    )}
+                    <label className='px-2.5 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer'>
+                      اختر صورة
+                      <input
+                        type='file'
+                        accept='image/*'
+                        onChange={handleDupReceiptFile}
+                        disabled={dupUploadingReceipt}
+                        className='hidden'
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className='item-mid p-2.5 rounded-xl flex flex-wrap items-center justify-between gap-2'>
+                  <label className='flex items-center gap-2 text-xs font-semibold cursor-pointer'>
+                    <input
+                      type='checkbox'
+                      checked={dupReminderEnabled}
+                      onChange={(e) => setDupReminderEnabled(e.target.checked)}
+                      className='accent-purple-500 w-4 h-4'
+                    />
+                    <BellRing className='w-4 h-4 text-purple-400' />
+                    <span>تذكير عبر تليجرام؟</span>
+                  </label>
+
+                  {dupReminderEnabled && (
+                    <input
+                      type='datetime-local'
+                      required={dupReminderEnabled}
+                      value={dupRemindAt}
+                      onChange={(e) => setDupRemindAt(e.target.value)}
+                      className='px-2.5 py-1 rounded-lg bg-[#0d1322] border border-[var(--border-soft)] text-xs outline-none'
+                    />
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className='flex items-center justify-end gap-2 pt-1'>
@@ -971,8 +1216,8 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
               </button>
               <button
                 type='submit'
-                disabled={savingDup}
-                className='px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer'
+                disabled={savingDup || dupUploadingReceipt}
+                className='px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer'
               >
                 <Check className='w-3.5 h-3.5' />
                 <span>{savingDup ? 'جاري الحفظ...' : 'تسجيل كحركة جديدة'}</span>
@@ -981,6 +1226,15 @@ export default function TransactionsLedger(props: TransactionsLedgerProps) {
           </form>
         </div>
       )}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
+      {/* ============== */}
     </section>
   );
 }

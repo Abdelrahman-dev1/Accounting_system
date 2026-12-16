@@ -6,8 +6,6 @@ import { createClient } from '@/lib/supabase/client';
 import type { MemberRole } from '@/lib/types/house';
 import { ArrowLeft } from 'lucide-react';
 
-const ADMIN_EMAIL = 'abdo.ashraf.work1@gmail.com';
-
 export default function AuthActionButtons() {
   const supabase = useMemo(() => createClient(), []);
   const [status, setStatus] = useState<
@@ -24,25 +22,26 @@ export default function AuthActionButtons() {
 
       if (!active) return;
 
-      if (!user || !user.email) {
+      if (!user) {
         setStatus('guest');
         return;
       }
 
-      const normalizedEmail = user.email.toLowerCase();
-      if (normalizedEmail === ADMIN_EMAIL) {
-        setStatus('admin');
-        return;
-      }
+      const normalizedEmail = (user.email ?? '').trim().toLowerCase();
 
       const { data: memberRow } = await supabase
         .from('family_members')
         .select('role')
-        .or(`user_id.eq.${user.id},email.eq.${normalizedEmail}`)
+        .or(
+          normalizedEmail
+            ? `user_id.eq.${user.id},email.ilike.${normalizedEmail}`
+            : `user_id.eq.${user.id}`,
+        )
         .limit(1)
         .maybeSingle();
 
       if (!active) return;
+
       const role = (memberRow?.role as MemberRole | undefined) ?? 'member';
       setStatus(role === 'admin' ? 'admin' : 'member');
     };

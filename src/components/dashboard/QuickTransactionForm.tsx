@@ -17,6 +17,8 @@ import {
   ListChecks,
   History,
   X,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { MobilePickerModal } from '../MobilePickerModal';
 
@@ -69,6 +71,8 @@ interface QuickTransactionFormProps {
   onClearReceipt: () => void;
   onChangeReminderEnabled: (v: boolean) => void;
   onChangeRemindAt: (v: string) => void;
+  onRenameCategory?: (oldName: string, newName: string) => Promise<void> | void;
+  onDeleteCategory?: (categoryName: string) => Promise<void> | void;
   onCancelEdit: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -195,6 +199,8 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
     onChangeReminderEnabled,
     onChangeRemindAt,
     onCancelEdit,
+    onRenameCategory,
+    onDeleteCategory,
     onSubmit,
   } = props;
 
@@ -203,7 +209,19 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
   const [addingCategory, setAddingCategory] = useState(false);
   const [recentTitles, setRecentTitles] = useState<string[]>([]);
   const [pastedItems, setPastedItems] = useState<string[]>([]);
-
+  // ========
+  // ========
+  // ========
+  // ========
+  // ========
+  const [editingCategory, setEditingCategory] = useState(false);
+  const [editCategoryName, setEditCategoryName] = useState('');
+  const [updatingCategory, setUpdatingCategory] = useState(false);
+  const [deletingCategory, setDeletingCategory] = useState(false);
+  // ========
+  // ========
+  // ========
+  // ========
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
@@ -242,7 +260,79 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
       setPastedItems(Array.from(new Set(parts)));
     }
   };
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
 
+  // ===========
+  // ===========
+  // ===========
+  const handleRenameCategory = async (oldName: string, rawNewName: string) => {
+    const cleanOld = oldName.trim();
+    const cleanNew = rawNewName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) {
+      setEditingCategory(false);
+      return;
+    }
+
+    setUpdatingCategory(true);
+    try {
+      if (onRenameCategory) {
+        await onRenameCategory(cleanOld, cleanNew);
+      }
+      if (txCategory === cleanOld) {
+        onChangeCategory(cleanNew);
+      }
+      setEditingCategory(false);
+      setEditCategoryName('');
+    } finally {
+      setUpdatingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (categoryName: string) => {
+    const cleanName = categoryName.trim();
+    if (!cleanName) return;
+
+    const ok = window.confirm(
+      `هل أنت متأكد من حذف التصنيف "${cleanName}"؟ سيتم تحويل الحركات المرتبطة به إلى "عام".`,
+    );
+    if (!ok) return;
+
+    setDeletingCategory(true);
+    try {
+      if (onDeleteCategory) {
+        await onDeleteCategory(cleanName);
+      }
+      if (txCategory === cleanName) {
+        onChangeCategory('');
+      }
+      if (editingCategory) {
+        setEditingCategory(false);
+      }
+    } finally {
+      setDeletingCategory(false);
+    }
+  };
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
   const handleCreateCategory = async () => {
     const clean = newCategoryName.trim();
     if (!clean) return;
@@ -254,58 +344,104 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
       onChangeCategory(clean);
       setNewCategoryName('');
       setShowAddCategory(false);
+      setEditingCategory(false);
     } finally {
       setAddingCategory(false);
     }
   };
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+  // ===========
+
+  const [formWarning, setFormWarning] = useState<string | null>(null);
 
   const handleFormSubmit = (e: React.FormEvent) => {
-    const clean = txTitle.trim();
-    if (clean) {
-      setRecentTitles((prev) => {
-        const next = [clean, ...prev.filter((x) => x !== clean)].slice(0, 12);
-        try {
-          localStorage.setItem(RECENT_ADMIN_TITLES_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-      setPastedItems((prev) => prev.filter((item) => item !== clean));
+    const cleanTitle = txTitle.trim();
+    const missingFields: string[] = [];
+
+    if (!cleanTitle) {
+      missingFields.push('البند / الوصف');
     }
+    if (!txType) {
+      missingFields.push('نوع العملية');
+    }
+    if (!txPaidFrom) {
+      missingFields.push('مصدر الدفع');
+    }
+
+    if (missingFields.length > 0) {
+      e.preventDefault();
+      setFormWarning(`من فضلك حدد أولاً: ${missingFields.join('، ')}.`);
+      return;
+    }
+
+    setFormWarning(null);
+
+    setRecentTitles((prev) => {
+      const next = [cleanTitle, ...prev.filter((x) => x !== cleanTitle)].slice(
+        0,
+        12,
+      );
+      try {
+        localStorage.setItem(RECENT_ADMIN_TITLES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+
+    setPastedItems((prev) => prev.filter((item) => item !== cleanTitle));
     onSubmit(e);
   };
-
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
   const typeOptions: SelectOption[] = useMemo(() => {
     const base: SelectOption[] = [
       {
         value: 'expense',
-        label: 'مصروف بيت (خارج من البيت)',
+        label: 'خارج — مصروف بيت',
         subLabel: 'أكل، فواتير، دروس، طلبات البيت',
       },
       {
         value: 'work_expense',
-        label: 'مصروف شغل (خارج للشغل)',
+        label: 'خارج — مصروف شغل',
         subLabel: 'خامات، بنزين، صيانة، عدة، تنفيذ',
       },
       {
         value: 'income',
-        label: 'دخل / إيداع (داخل للبيت)',
+        label: 'داخل — إيداع / دخل بيت',
         subLabel: 'مرتب، إيراد بيت، إيداع للبيت',
       },
       {
         value: 'work_income',
-        label: 'دخل / عهدة شغل (داخل للشغل)',
+        label: 'داخل — عهدة / دخل شغل',
         subLabel: 'عهدة شغل، دفعة عميل، تمويل شغل',
       },
       {
         value: 'charge',
-        label: 'تزويد حساب / قسط (+) (أدمن)',
+        label: 'قسط / حساب (+) تزويد (أدمن)',
         subLabel: 'تسجيل أو زيادة التزام / قسط / طرف',
       },
       {
         value: 'payment',
-        label: 'تنقيص حساب / سداد قسط (-) (أدمن)',
+        label: 'قسط / حساب (-) سداد (أدمن)',
         subLabel: 'سداد جزء أو كل التزام / قسط / طرف',
       },
     ];
@@ -323,6 +459,15 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
 
     return merged;
   }, [extraTypes, txType]);
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
+  // =============
 
   const entityOptions: SelectOption[] = useMemo(
     () => [
@@ -343,7 +488,11 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
         : [txCategory, ...categories];
     return Array.from(new Set(base)).map((c) => ({ value: c, label: c }));
   }, [categories, txCategory]);
-
+  // ===============
+  // ===============
+  // ===============
+  // ===============
+  // ===============
   const paidFromOptions: SelectOption[] = useMemo(() => {
     const base: SelectOption[] = [
       {
@@ -376,6 +525,11 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
 
     return merged;
   }, [extraPaidFrom, txPaidFrom]);
+  // ===============
+  // ===============
+  // ===============
+  // ===============
+  // ===============
 
   const dateInputType = txDate.includes('T') ? 'datetime-local' : 'date';
 
@@ -445,9 +599,13 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               <input
                 type='text'
                 required
-                placeholder='البند (بيت، صنايعي، شركة ماتريال، عهدة شغل) أو الصق لستة طلبات...'
+                placeholder='مثال: كهرباء البيت، أسمنت، سباك، أو الصق لستة...'
+                title='أدخل البند (بيت، صنايعي، شركة ماتريال، عهدة شغل) أو الصق قائمة طلبات'
                 value={txTitle}
-                onChange={(e) => onChangeTitle(e.target.value)}
+                onChange={(e) => {
+                  if (formWarning) setFormWarning(null);
+                  onChangeTitle(e.target.value);
+                }}
                 onPaste={(e) => {
                   const text = e.clipboardData.getData('text');
                   if (
@@ -459,7 +617,7 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                     parseListText(text);
                   }
                 }}
-                className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
+                className='w-full min-w-0 bg-transparent text-xs sm:text-sm outline-none text-ellipsis placeholder:text-[11px] sm:placeholder:text-xs md:placeholder:text-sm placeholder:text-gray-400'
               />
 
               {txTitle.trim().length > 0 && (
@@ -559,44 +717,98 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               onChange={(e) => onChangeAmount(e.target.value)}
               className='item-mid px-3 py-2 rounded-xl text-xs sm:text-sm outline-none focus:border-blue-400'
             />
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
 
             <MobilePickerModal
               title='اختر نوع العملية'
               value={txType}
-              onChange={(v) => onChangeType(v as TransactionType)}
+              onChange={(v) => {
+                if (formWarning) setFormWarning(null);
+                onChangeType(v as TransactionType);
+              }}
               options={typeOptions}
+              placeholder='النوع: خارج/داخل/قسط (بيت، شغل)'
               searchPlaceholder='ابحث في نوع العملية...'
             />
 
             <MobilePickerModal
               title='اختر الطرف الخارجي'
               value={txEntityId}
-              onChange={onChangeEntityId}
+              onChange={(v) => {
+                if (formWarning) setFormWarning(null);
+                onChangeEntityId(v);
+              }}
               options={entityOptions}
-              placeholder='بدون طرف خارجي (بند عام)'
+              placeholder='الطرف: صنايعي، مورد، عميل، أو بند عام...'
               searchPlaceholder='ابحث عن طرف...'
             />
-
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
+            {/* ============ */}
             <div className='space-y-1'>
               <div className='flex items-center gap-1.5'>
                 <div className='flex-1 min-w-0'>
                   <MobilePickerModal
                     title='اختر التصنيف'
                     value={txCategory}
-                    onChange={onChangeCategory}
+                    onChange={(v) => {
+                      if (formWarning) setFormWarning(null);
+                      onChangeCategory(v);
+                    }}
                     options={categoryOptions}
                     placeholder='التصنيف'
                     searchPlaceholder='ابحث في التصنيفات...'
                   />
                 </div>
+
                 <button
                   type='button'
-                  onClick={() => setShowAddCategory((p) => !p)}
+                  onClick={() => {
+                    setShowAddCategory((p) => !p);
+                    setEditingCategory(false);
+                  }}
                   title='إضافة تصنيف جديد'
                   className='item-mid px-2.5 py-2 rounded-xl text-xs text-emerald-300 hover:bg-emerald-500/15 inline-flex items-center gap-1 shrink-0 cursor-pointer'
                 >
                   <FolderPlus className='w-4 h-4' />
                   <span className='text-[11px] font-semibold'>جديد</span>
+                </button>
+
+                <button
+                  type='button'
+                  disabled={!txCategory || updatingCategory}
+                  onClick={() => {
+                    if (!txCategory) return;
+                    setEditingCategory((p) => !p);
+                    setEditCategoryName(txCategory);
+                    setShowAddCategory(false);
+                  }}
+                  title='تعديل التصنيف المحدد'
+                  className='item-mid px-2 py-2 rounded-xl text-xs text-sky-300 hover:bg-sky-500/15 disabled:opacity-35 disabled:pointer-events-none inline-flex items-center shrink-0 cursor-pointer'
+                >
+                  <Pencil className='w-3.5 h-3.5' />
+                </button>
+
+                <button
+                  type='button'
+                  disabled={!txCategory || deletingCategory}
+                  onClick={() => {
+                    if (!txCategory) return;
+                    handleDeleteCategory(txCategory);
+                  }}
+                  title='حذف التصنيف المحدد'
+                  className='item-mid px-2 py-2 rounded-xl text-xs text-rose-300 hover:bg-rose-500/15 disabled:opacity-35 disabled:pointer-events-none inline-flex items-center shrink-0 cursor-pointer'
+                >
+                  <Trash2 className='w-3.5 h-3.5' />
                 </button>
               </div>
 
@@ -627,13 +839,56 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
                   </button>
                 </div>
               )}
-            </div>
 
+              {editingCategory && txCategory && (
+                <div className='item-mid p-2 rounded-xl flex items-center gap-1.5'>
+                  <input
+                    type='text'
+                    value={editCategoryName}
+                    onChange={(e) => setEditCategoryName(e.target.value)}
+                    placeholder='الاسم الجديد للتصنيف...'
+                    className='w-full bg-transparent text-xs outline-none min-w-0'
+                  />
+                  <button
+                    type='button'
+                    disabled={updatingCategory}
+                    onClick={() =>
+                      handleRenameCategory(txCategory, editCategoryName)
+                    }
+                    className='px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer'
+                  >
+                    {updatingCategory ? '...' : 'حفظ'}
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => setEditingCategory(false)}
+                    className='px-2 py-1 rounded-lg bg-white/5 text-slate-300 text-[11px] shrink-0 cursor-pointer'
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              )}
+            </div>
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
+            {/* ================= */}
             <MobilePickerModal
               title='اختر مصدر الدفع'
               value={txPaidFrom}
-              onChange={(v) => onChangePaidFrom(v as PaidFromType)}
+              onChange={(v) => {
+                if (formWarning) setFormWarning(null);
+                onChangePaidFrom(v as PaidFromType);
+              }}
               options={paidFromOptions}
+              placeholder='المصدر: ميزانية البيت، جيب، عهدة...'
               searchPlaceholder='ابحث في مصدر الدفع...'
             />
 
@@ -670,7 +925,12 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               />
             </div>
           </div>
-
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
           <div className='grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-0.5'>
             <div className='item-mid p-2.5 rounded-xl flex items-center justify-between gap-2'>
               <div className='flex items-center gap-2 text-xs min-w-0'>
@@ -730,19 +990,40 @@ export default function QuickTransactionForm(props: QuickTransactionFormProps) {
               )}
             </div>
           </div>
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
+          {/* ========= */}
 
-          <div className='flex justify-end'>
-            <button
-              type='submit'
-              disabled={savingTx || uploadingReceipt}
-              className='w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer'
-            >
-              {savingTx
-                ? 'جاري الحفظ...'
-                : editingTxId
-                  ? 'حفظ التعديل'
-                  : 'تسجيل الحركة'}
-            </button>
+          <div className='flex flex-col gap-2.5'>
+            {formWarning && (
+              <div
+                role='alert'
+                className='w-full rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs sm:text-sm font-medium text-amber-200 flex items-center justify-between gap-2'
+              >
+                <span className='min-w-0'>{formWarning}</span>
+                <button
+                  type='button'
+                  onClick={() => setFormWarning(null)}
+                  className='text-[11px] text-amber-300/80 hover:text-amber-100 shrink-0 cursor-pointer'
+                >
+                  إخفاء
+                </button>
+              </div>
+            )}
+            <div className='flex justify-end'>
+              <button
+                type='submit'
+                disabled={savingTx || uploadingReceipt}
+                className='w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer'
+              >
+                {savingTx
+                  ? 'جاري الحفظ...'
+                  : editingTxId
+                    ? 'حفظ التعديل'
+                    : 'تسجيل الحركة'}
+              </button>
+            </div>
           </div>
         </form>
       )}

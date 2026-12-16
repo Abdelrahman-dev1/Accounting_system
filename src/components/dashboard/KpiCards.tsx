@@ -388,31 +388,31 @@ export default function KpiCards({
 
       {/* البوكسات التحليلية الثمانية المتفاعلة */}
       {activeTab === 'home' ? (
-        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
+        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 items-stretch'>
           {/* 1. صافي السيولة والدخل */}
           <button
             type='button'
             onClick={() => handleBoxClick('house_income')}
-            className={getBoxClass('house_income', 'border-r-blue-500')}
+            className={`${getBoxClass('house_income', 'border-r-blue-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
-              <span className='truncate'>صافي السيولة</span>
-              <Wallet className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-blue-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>صافي السيولة</span>
+              <Wallet className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
             <p
-              className={`text-sm sm:text-base font-bold leading-tight ${
+              className={`text-sm sm:text-base font-bold leading-tight break-words ${
                 netCash < 0 ? 'text-rose-300' : 'text-white'
               }`}
             >
               {formatMoney(netCash)}
             </p>
-            <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
-              <span className='truncate'>
+            <div className='text-[10px] text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-1 min-w-0'>
+              <span className='break-words leading-snug'>
                 دخل البيت: {formatMoney(analytics.houseIncomeTotal)}
               </span>
               <span className='shrink-0'>({analytics.incomeCount})</span>
             </div>
-            <p className='text-[9.5px] text-blue-200/75 truncate'>
+            <p className='text-[9.5px] text-blue-200/75 break-words leading-snug'>
               معادلة: دخل البيت − مصاريف البيت − سداد الالتزامات
             </p>
           </button>
@@ -421,24 +421,24 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('house_expense')}
-            className={getBoxClass('house_expense', 'border-r-rose-500')}
+            className={`${getBoxClass('house_expense', 'border-r-rose-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
-              <span className='truncate'>مصاريف البيت</span>
-              <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-rose-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>مصاريف البيت</span>
+              <ArrowUpRight className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.houseExpenseTotal)}
             </p>
-            <div className='text-[10px] text-[var(--text-muted)] flex items-center justify-between gap-1'>
+            <div className='text-[10px] text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-1 min-w-0'>
               <span className='shrink-0'>
                 {analytics.houseExpenseCount} حركة
               </span>
-              <span className='truncate'>
+              <span className='break-words leading-snug'>
                 أعلى: {analytics.topCategoryName}
               </span>
             </div>
-            <p className='text-[9.5px] text-rose-200/75 truncate'>
+            <p className='text-[9.5px] text-rose-200/75 break-words leading-snug'>
               خارج من البيت (أكل، فواتير، دروس، طلبات الأسرة)
             </p>
           </button>
@@ -447,20 +447,22 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('personal_pocket')}
-            className={getBoxClass('personal_pocket', 'border-r-amber-500')}
+            className={`${getBoxClass('personal_pocket', 'border-r-amber-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-amber-300 font-semibold'>
-              <span className='truncate'>الجيب الخاص / الميزانية</span>
-              <PiggyBank className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-amber-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                الجيب الخاص / الميزانية
+              </span>
+              <PiggyBank className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.pocketOutflowTotal)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               ميزانية: {formatMoney(analytics.budgetOutflowTotal)} (
               {analytics.pocketTxCount} جيب)
             </p>
-            <p className='text-[9.5px] text-amber-200/75 truncate'>
+            <p className='text-[9.5px] text-amber-200/75 break-words leading-snug'>
               توضيح: المنصرف الشخصي مقابل المنصرف من ميزانية البيت
             </p>
           </button>
@@ -469,14 +471,16 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('house_budget')}
-            className={getBoxClass('house_budget', 'border-r-emerald-500')}
+            className={`${getBoxClass('house_budget', 'border-r-emerald-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
-              <span className='truncate'>ميزان دخل ومصاريف البيت</span>
-              <TrendingUp className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-emerald-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                ميزان دخل ومصاريف البيت
+              </span>
+              <TrendingUp className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
             <p
-              className={`text-sm sm:text-base font-bold leading-tight ${
+              className={`text-sm sm:text-base font-bold leading-tight break-words ${
                 analytics.cashSurplusOrDeficit < 0
                   ? 'text-rose-300'
                   : 'text-emerald-200'
@@ -484,12 +488,12 @@ export default function KpiCards({
             >
               {formatMoney(analytics.cashSurplusOrDeficit)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {analytics.cashSurplusOrDeficit >= 0
                 ? 'فائض تشغيل منزلي'
                 : 'عجز / صرف أعلى من الدخل'}
             </p>
-            <p className='text-[9.5px] text-emerald-200/75 truncate'>
+            <p className='text-[9.5px] text-emerald-200/75 break-words leading-snug'>
               معادلة: إجمالي دخل البيت − إجمالي مصاريف البيت
             </p>
           </button>
@@ -498,20 +502,20 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('top_category')}
-            className={getBoxClass('top_category', 'border-r-cyan-500')}
+            className={`${getBoxClass('top_category', 'border-r-cyan-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-cyan-300 font-semibold'>
-              <span className='truncate'>أعلى تصنيف صرف</span>
-              <Layers className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-cyan-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>أعلى تصنيف صرف</span>
+              <Layers className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight truncate'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {analytics.topCategoryName}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {formatMoney(analytics.topCategoryAmount)} •{' '}
               {analytics.categoriesCount} تصنيفات
             </p>
-            <p className='text-[9.5px] text-cyan-200/75 truncate'>
+            <p className='text-[9.5px] text-cyan-200/75 break-words leading-snug'>
               اضغط لفلترة الحركات على أعلى تصنيف مسجل
             </p>
           </button>
@@ -520,20 +524,22 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('with_receipt')}
-            className={getBoxClass('with_receipt', 'border-r-indigo-500')}
+            className={`${getBoxClass('with_receipt', 'border-r-indigo-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
-              <span className='truncate'>الإيصالات والملاحظات</span>
-              <Receipt className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-indigo-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                الإيصالات والملاحظات
+              </span>
+              <Receipt className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {transactions.length} حركة
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               إيصالات: {analytics.receiptsCount} | ملاحظات:{' '}
               {analytics.notesCount}
             </p>
-            <p className='text-[9.5px] text-indigo-200/75 truncate'>
+            <p className='text-[9.5px] text-indigo-200/75 break-words leading-snug'>
               اضغط لعرض الحركات المرفق بها صورة إيصال
             </p>
           </button>
@@ -542,20 +548,22 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('all')}
-            className={getBoxClass('all', 'border-r-teal-500')}
+            className={`${getBoxClass('all', 'border-r-teal-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
-              <span className='truncate'>إجمالي المنصرف والروابط</span>
-              <Activity className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-teal-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                إجمالي المنصرف والروابط
+              </span>
+              <Activity className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.totalAllOutflow)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               أطراف: {entitiesCount} ({analytics.linkedEntityTxCount} حركة) |
               أفراد: {membersCount}
             </p>
-            <p className='text-[9.5px] text-teal-200/75 truncate'>
+            <p className='text-[9.5px] text-teal-200/75 break-words leading-snug'>
               مجموع كل المصروفات والسداد عبر كل المصادر
             </p>
           </button>
@@ -564,49 +572,58 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('work_expense')}
-            className={getBoxClass('work_expense', 'border-r-purple-500')}
+            className={`${getBoxClass('work_expense', 'border-r-purple-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-purple-300 font-semibold'>
-              <span className='truncate'>مصاريف وعهدة الشغل</span>
-              <Briefcase className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-purple-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                مصاريف وعهدة الشغل
+              </span>
+              <Briefcase className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.workExpenseTotal)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               عهدة/دخل شغل: {formatMoney(analytics.workIncomeTotal)} (
               {analytics.workExpenseCount} مصروف)
             </p>
-            <p className='text-[9.5px] text-purple-200/75 truncate'>
+            <p className='text-[9.5px] text-purple-200/75 break-words leading-snug'>
               معادلة صافي الشغل: {formatMoney(analytics.workNet)}
             </p>
           </button>
         </section>
       ) : (
-        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'>
+        // ===============
+        // ===============
+        // ===============
+        // ===============
+        // ===============
+        // ===============
+        // ===============
+        <section className='grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 items-stretch'>
           {/* 1. صافي الشغل (عهدة/دخل شغل - مصاريف شغل) */}
           <button
             type='button'
             onClick={() => handleBoxClick('work_income')}
-            className={getBoxClass('work_income', 'border-r-purple-500')}
+            className={`${getBoxClass('work_income', 'border-r-purple-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-purple-300 font-semibold'>
-              <span className='truncate'>صافي حساب الشغل</span>
-              <Briefcase className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-purple-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>صافي حساب الشغل</span>
+              <Briefcase className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
             <p
-              className={`text-sm sm:text-base font-bold leading-tight ${
+              className={`text-sm sm:text-base font-bold leading-tight break-words ${
                 analytics.workNet < 0 ? 'text-rose-300' : 'text-emerald-200'
               }`}
             >
               {formatMoney(analytics.workNet)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {analytics.workNet >= 0
                 ? 'فائض / متبقي عهدة شغل'
                 : 'صرف شغل أعلى من العهدة'}
             </p>
-            <p className='text-[9.5px] text-purple-200/75 truncate'>
+            <p className='text-[9.5px] text-purple-200/75 break-words leading-snug'>
               معادلة: دخل/عهدة الشغل − مصاريف الشغل
             </p>
           </button>
@@ -615,19 +632,19 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('work_income')}
-            className={getBoxClass('work_income', 'border-r-emerald-500')}
+            className={`${getBoxClass('work_income', 'border-r-emerald-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-emerald-300 font-semibold'>
-              <span className='truncate'>دخل / عهدة شغل</span>
-              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-emerald-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>دخل / عهدة شغل</span>
+              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.workIncomeTotal)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {analytics.workIncomeCount} حركة عهدة / دفعة شغل
             </p>
-            <p className='text-[9.5px] text-emerald-200/75 truncate'>
+            <p className='text-[9.5px] text-emerald-200/75 break-words leading-snug'>
               مفصول عن دخل البيت لعدم خلط الحسابات
             </p>
           </button>
@@ -636,19 +653,21 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('work_expense')}
-            className={getBoxClass('work_expense', 'border-r-rose-500')}
+            className={`${getBoxClass('work_expense', 'border-r-rose-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-rose-300 font-semibold'>
-              <span className='truncate'>مصاريف شغل مباشرة</span>
-              <ArrowUpRight className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-rose-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                مصاريف شغل مباشرة
+              </span>
+              <ArrowUpRight className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.workExpenseTotal)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {analytics.workExpenseCount} حركة خامات / بنزين / تنفيذ
             </p>
-            <p className='text-[9.5px] text-rose-200/75 truncate'>
+            <p className='text-[9.5px] text-rose-200/75 break-words leading-snug'>
               صرف شغل مباشر دون تغيير حساب قسط/طرف
             </p>
           </button>
@@ -657,19 +676,19 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('work_custody')}
-            className={getBoxClass('work_custody', 'border-r-amber-500')}
+            className={`${getBoxClass('work_custody', 'border-r-amber-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-amber-300 font-semibold'>
-              <span className='truncate'>منصرف عهدة الشغل</span>
-              <PiggyBank className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-amber-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>منصرف عهدة الشغل</span>
+              <PiggyBank className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(analytics.custodyOutflowTotal)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               {analytics.custodyTxCount} حركة بمصدر عهدة الشغل
             </p>
-            <p className='text-[9.5px] text-amber-200/75 truncate'>
+            <p className='text-[9.5px] text-amber-200/75 break-words leading-snug'>
               متبقي العهدة:{' '}
               {formatMoney(
                 analytics.workIncomeTotal - analytics.custodyOutflowTotal,
@@ -681,19 +700,21 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('charge')}
-            className={getBoxClass('charge', 'border-r-blue-500')}
+            className={`${getBoxClass('charge', 'border-r-blue-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-blue-300 font-semibold'>
-              <span className='truncate'>متبقي الأقساط/الأطراف</span>
-              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-blue-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                متبقي الأقساط/الأطراف
+              </span>
+              <ArrowDownLeft className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(remainingObligations)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               تزويد/أقساط: {formatMoney(totalCharges)} ({analytics.chargeCount})
             </p>
-            <p className='text-[9.5px] text-blue-200/75 truncate'>
+            <p className='text-[9.5px] text-blue-200/75 break-words leading-snug'>
               معادلة: إجمالي التزويد/الأقساط − إجمالي السداد
             </p>
           </button>
@@ -702,20 +723,20 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('payment')}
-            className={getBoxClass('payment', 'border-r-teal-500')}
+            className={`${getBoxClass('payment', 'border-r-teal-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-teal-300 font-semibold'>
-              <span className='truncate'>المدفوع للأطراف</span>
-              <Wrench className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-teal-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>المدفوع للأطراف</span>
+              <Wrench className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(totalPayments)}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               نسبة السداد: {analytics.paymentRatio}% ({analytics.paymentCount}{' '}
               سداد)
             </p>
-            <p className='text-[9.5px] text-teal-200/75 truncate'>
+            <p className='text-[9.5px] text-teal-200/75 break-words leading-snug'>
               تنقيص حساب / سداد قسط أو دفعة لطرف
             </p>
           </button>
@@ -724,20 +745,22 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('with_entity')}
-            className={getBoxClass('with_entity', 'border-r-cyan-500')}
+            className={`${getBoxClass('with_entity', 'border-r-cyan-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-cyan-300 font-semibold'>
-              <span className='truncate'>الأطراف والحركات المرتبطة</span>
-              <Layers className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-cyan-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                الأطراف والحركات المرتبطة
+              </span>
+              <Layers className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {entitiesCount} طرف
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               حركات مرتبطة: {analytics.linkedEntityTxCount} | نشط:{' '}
               {analytics.activeEntitiesCount}
             </p>
-            <p className='text-[9.5px] text-cyan-200/75 truncate'>
+            <p className='text-[9.5px] text-cyan-200/75 break-words leading-snug'>
               اضغط لفلترة الحركات المرتبطة بطرف خارجي
             </p>
           </button>
@@ -746,30 +769,38 @@ export default function KpiCards({
           <button
             type='button'
             onClick={() => handleBoxClick('all')}
-            className={getBoxClass('all', 'border-r-indigo-500')}
+            className={`${getBoxClass('all', 'border-r-indigo-500')} text-start min-w-0 flex flex-col justify-between gap-1`}
           >
-            <div className='flex items-center justify-between text-[11px] text-indigo-300 font-semibold'>
-              <span className='truncate'>إجمالي حجم الشغل والالتزامات</span>
-              <Activity className='w-3.5 h-3.5 shrink-0' />
+            <div className='flex items-start justify-between gap-1.5 text-[11px] text-indigo-300 font-semibold min-w-0'>
+              <span className='break-words leading-snug'>
+                إجمالي حجم الشغل والالتزامات
+              </span>
+              <Activity className='w-3.5 h-3.5 shrink-0 mt-0.5' />
             </div>
-            <p className='text-sm sm:text-base font-bold leading-tight'>
+            <p className='text-sm sm:text-base font-bold leading-tight break-words'>
               {formatMoney(
                 analytics.workIncomeTotal +
                   analytics.workExpenseTotal +
                   totalCharges,
               )}
             </p>
-            <p className='text-[10px] text-[var(--text-muted)] truncate'>
+            <p className='text-[10px] text-[var(--text-muted)] break-words leading-snug'>
               إيصالات: {analytics.receiptsCount} | ملاحظات:{' '}
               {analytics.notesCount}
             </p>
-            <p className='text-[9.5px] text-indigo-200/75 truncate'>
+            <p className='text-[9.5px] text-indigo-200/75 break-words leading-snug'>
               عهدة شغل + مصاريف شغل + التزامات مسجلة
             </p>
           </button>
         </section>
       )}
-
+      {/* =============== */}
+      {/* =============== */}
+      {/* =============== */}
+      {/* =============== */}
+      {/* =============== */}
+      {/* =============== */}
+      {/* =============== */}
       {/* مودال تأكيد البدء من جديد */}
       {resetModalOpen && (
         <div

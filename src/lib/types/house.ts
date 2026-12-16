@@ -2,6 +2,7 @@ export type MemberRole = "admin" | "member";
 export type EntityType = "craftsman" | "company";
 
 export type TransactionType =
+  | ""
   | "expense"
   | "work_expense"
   | "income"
@@ -10,6 +11,7 @@ export type TransactionType =
   | "payment";
 
 export type PaidFromType =
+  | ""
   | "house_budget"
   | "personal_pocket"
   | "work_custody";

@@ -80,7 +80,14 @@ function formatTxDateAndTime(tx: TransactionItem): string {
 
   return datePart ? `${datePart} • ${timePart}` : timePart;
 }
-
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
 const TYPE_META: Record<TransactionType, { label: string; cls: string }> = {
   expense: {
     label: 'مصروف بيت (خارج من البيت)',
@@ -88,7 +95,7 @@ const TYPE_META: Record<TransactionType, { label: string; cls: string }> = {
   },
   work_expense: {
     label: 'مصروف شغل (خارج للشغل)',
-    cls: 'bg-orange-500/15 text-orange-200 border border-orange-400/25',
+    cls: 'bg-orange-500/15 text-orange-200 border border-rose-400/25',
   },
   income: {
     label: 'دخل / إيداع (داخل للبيت)',
@@ -106,13 +113,26 @@ const TYPE_META: Record<TransactionType, { label: string; cls: string }> = {
     label: 'تنقيص حساب / سداد قسط (-)',
     cls: 'bg-blue-500/15 text-blue-200 border border-blue-400/25',
   },
+  '': {
+    label: 'غير محدد',
+    cls: 'bg-white/10 text-slate-300 border border-white/15',
+  },
 };
 
 const PAID_FROM_BADGE: Record<PaidFromType, string> = {
   house_budget: 'ميزانية البيت',
   personal_pocket: 'جيب خاص',
   work_custody: 'عهدة الشغل',
+  '': 'غير محدد',
 };
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
+// ==============
 
 export default function ProfilePage() {
   const supabase = useMemo(() => createClient(), []);

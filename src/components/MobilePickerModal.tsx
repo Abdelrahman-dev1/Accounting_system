@@ -22,7 +22,7 @@ export function MobilePickerModal({
   value,
   onChange,
   options,
-  placeholder = 'اختر...',
+  placeholder = 'اختر من القائمة...',
   searchPlaceholder = 'ابحث سريعاً...',
   onAddOption,
   onEditOption,
@@ -60,7 +60,10 @@ export function MobilePickerModal({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  const selected = options.find((opt) => opt.value === value);
+  const selected = useMemo(
+    () => (value ? options.find((opt) => opt.value === value) : undefined),
+    [options, value],
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -131,14 +134,16 @@ export function MobilePickerModal({
       <button
         type='button'
         onClick={() => setOpen(true)}
-        className='w-full item-mid px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 text-right cursor-pointer hover:border-blue-400/50 transition'
+        className='w-full min-w-0 item-mid px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-right cursor-pointer hover:border-blue-400/50 transition'
       >
-        <span className='truncate'>
-          {selected ? (
-            selected.label
-          ) : (
-            <span className='text-[var(--text-muted)]'>{placeholder}</span>
-          )}
+        <span
+          className={
+            selected
+              ? 'min-w-0 truncate text-xs sm:text-sm font-medium text-current'
+              : 'min-w-0 truncate text-[11px] sm:text-xs md:text-sm text-[var(--text-muted)]'
+          }
+        >
+          {selected ? selected.label : placeholder}
         </span>
         <ChevronDown className='w-4 h-4 text-[var(--text-muted)] shrink-0' />
       </button>
@@ -197,7 +202,7 @@ export function MobilePickerModal({
                   }}
                   placeholder='اكتب الاسم الجديد...'
                   autoFocus
-                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
+                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0 placeholder:text-[11px] sm:placeholder:text-xs md:placeholder:text-sm placeholder:text-[var(--text-muted)]'
                 />
                 <button
                   type='button'
@@ -232,7 +237,7 @@ export function MobilePickerModal({
                   }}
                   placeholder='اكتب الاسم المعدل...'
                   autoFocus
-                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0'
+                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0 placeholder:text-[11px] sm:placeholder:text-xs md:placeholder:text-sm placeholder:text-[var(--text-muted)]'
                 />
                 <button
                   type='button'
@@ -261,7 +266,7 @@ export function MobilePickerModal({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
-                  className='w-full bg-transparent text-xs outline-none min-w-0'
+                  className='w-full bg-transparent text-xs sm:text-sm outline-none min-w-0 placeholder:text-[11px] sm:placeholder:text-xs md:placeholder:text-sm placeholder:text-[var(--text-muted)]'
                 />
                 {hasSearchQuery && (
                   <button

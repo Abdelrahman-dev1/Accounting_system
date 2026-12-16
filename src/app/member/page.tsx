@@ -36,7 +36,8 @@ const paidFromOptions = [
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('أكل وطلبات');
-  const [paidFrom, setPaidFrom] = useState<PaidFromType>('house_budget');
+  // const [paidFrom, setPaidFrom] = useState<PaidFromType>('house_budget');
+  const [paidFrom, setPaidFrom] = useState<PaidFromType>('');
   const [txDate, setTxDate] = useState('');
   const [notes, setNotes] = useState('');
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
@@ -286,6 +287,7 @@ const paidFromOptions = [
               value={paidFrom}
               onChange={(v: string) => setPaidFrom(v as PaidFromType)}
               options={paidFromOptions}
+              placeholder='المصدر: ميزانية البيت، جيب، عهدة...'
               searchPlaceholder='ابحث في مصدر الدفع...'
             />
 
